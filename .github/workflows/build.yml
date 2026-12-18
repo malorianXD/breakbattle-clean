@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  checks: write
 
 jobs:
   build:
@@ -14,21 +15,67 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Build mod
-        run: ./gradlew build --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew build --no-daemon --stacktrace 2>&1 | tee build-output.log
 
       - name: Upload mod jar
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: brassdiver-jar
           path: build/libs/*.jar
           if-no-files-found: error
+          retention-days: 7
+
+      - name: Attach Gradle diagnostics
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          sha = os.environ['GITHUB_SHA']
+          with open('build-output.log', encoding='utf-8', errors='replace') as handle:
+              log = handle.read()
+          runs = json.loads(subprocess.check_output(
+              ['gh', 'api', f'repos/{repo}/commits/{sha}/check-runs'],
+              text=True,
+          ))
+          job = next(run for run in runs['check_runs'] if run['name'] == 'build')
+          payload = {
+              'output': {
+                  'title': 'Gradle build failed',
+                  'summary': 'The final 60,000 characters of the Gradle output are below.',
+                  'text': '```text\n' + log[-60000:] + '\n```',
+              }
+          }
+          with open('check-run-output.json', 'w', encoding='utf-8') as handle:
+              json.dump(payload, handle)
+          subprocess.run([
+              'gh', 'api', '--method', 'PATCH',
+              f"repos/{repo}/check-runs/{job['id']}",
+              '--input', 'check-run-output.json',
+          ], check=True)
+          PY
+
+      - name: Upload failure log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: brassdiver-build-log
+          path: build-output.log
+          if-no-files-found: ignore
           retention-days: 7
