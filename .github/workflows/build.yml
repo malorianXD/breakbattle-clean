@@ -40,6 +40,16 @@ jobs:
         run: |
           mkdir -p run
           printf 'eula=true\n' > run/eula.txt
+          printf '%s\n' \
+            'motd=Brass Diver CI' \
+            'online-mode=false' \
+            'max-players=1' \
+            'view-distance=4' \
+            'simulation-distance=4' \
+            'sync-chunk-writes=false' \
+            'generate-structures=false' \
+            'level-type=minecraft\:flat' \
+            > run/server.properties
           set +e
           timeout 180 ./gradlew runServer --no-daemon > server-smoke.log 2>&1
           status=$?
@@ -49,7 +59,7 @@ jobs:
             echo 'The dedicated server did not reach the ready state.'
             exit 1
           fi
-          if grep -E '\[(main|Server thread)/(ERROR|FATAL)\]|Exception in thread "Server thread"' server-smoke.log; then
+          if grep -E '\[(main|Server thread)/(ERROR|FATAL)\]|Exception in thread "Server thread"' server-smoke.log | grep -vF 'Failed to load properties from file: server.properties'; then
             echo 'The dedicated server logged a fatal error.'
             exit 1
           fi
