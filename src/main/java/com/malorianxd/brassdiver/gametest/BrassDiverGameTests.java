@@ -67,7 +67,13 @@ public final class BrassDiverGameTests {
         AtomicBoolean sawHarpoon = new AtomicBoolean();
         System.out.println("BRASSDIVER_DEBUG harpoon start diver=" + diver.position()
                 + " yaw=" + diver.getYRot() + " target=" + target.position()
-                + " targetHealth=" + target.getHealth());
+                + " targetHealth=" + target.getHealth() + " targetBB=" + target.getBoundingBox());
+        for (int y = 0; y < 4; y++) {
+            BlockPos relative = new BlockPos(17, y, 7);
+            System.out.println("BRASSDIVER_DEBUG floor relative=" + relative
+                    + " absolute=" + helper.absolutePos(relative)
+                    + " block=" + helper.getLevel().getBlockState(helper.absolutePos(relative)));
+        }
         helper.onEachTick(() -> {
             java.util.List<HarpoonEntity> harpoons = helper.getLevel().getEntitiesOfClass(HarpoonEntity.class,
                     diver.getBoundingBox().inflate(40.0D));
@@ -80,6 +86,13 @@ public final class BrassDiverGameTests {
                         + " arrow=" + (harpoons.isEmpty() ? "none" : harpoons.get(0).position()
                                 + " delta=" + harpoons.get(0).getDeltaMovement())
                         + " target=" + target.position() + " health=" + target.getHealth());
+                if (helper.getTick() <= 8L && !harpoons.isEmpty()) {
+                    HarpoonEntity arrow = harpoons.get(0);
+                    System.out.println("BRASSDIVER_DEBUG collision arrowBB=" + arrow.getBoundingBox()
+                            + " arrowBlock=" + helper.getLevel().getBlockState(arrow.blockPosition())
+                            + " targetBB=" + target.getBoundingBox()
+                            + " targetBlock=" + helper.getLevel().getBlockState(target.blockPosition()));
+                }
             }
         });
         try {
