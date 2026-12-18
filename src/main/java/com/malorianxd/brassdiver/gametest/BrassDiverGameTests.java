@@ -7,17 +7,28 @@ import com.malorianxd.brassdiver.registry.ModEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.storage.loot.LootContext;
+import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Server-side checks which exercise the real entity and projectile code in a level. */
@@ -135,6 +146,59 @@ public final class BrassDiverGameTests {
                 helper.fail("The combat goal did not land CRUSH", target);
             }
         });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void playerKillLoot(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        ResourceLocation lootId = new ResourceLocation(BrassDiverMod.MOD_ID, "entities/brass_diver");
+        if (!check(helper, lootId.equals(diver.getLootTable()), "Entity loot table ID is not linked", diver)) {
+            return;
+        }
+        LootTable table = helper.getLevel().getServer().getLootTables().get(lootId);
+        if (!check(helper, table != LootTable.EMPTY, "Brass Diver loot table was not loaded", diver)) {
+            return;
+        }
+
+        Player player = helper.makeMockPlayer();
+        List<ItemStack> playerDrops = table.getRandomItems(lootContext(helper, diver,
+                DamageSource.playerAttack(player), player));
+        List<ItemStack> nonPlayerDrops = table.getRandomItems(lootContext(helper, diver,
+                DamageSource.GENERIC, null));
+        int copper = count(playerDrops, Items.COPPER_INGOT);
+        int crystals = count(playerDrops, Items.PRISMARINE_CRYSTALS);
+        if (!check(helper, copper >= 2 && copper <= 5,
+                "Expected 2-5 copper ingots, got " + copper, diver)
+                || !check(helper, crystals >= 1 && crystals <= 3,
+                        "Expected 1-3 prismarine crystals, got " + crystals, diver)
+                || !check(helper, nonPlayerDrops.isEmpty(),
+                        "killed_by_player loot dropped without a player", diver)) {
+            return;
+        }
+        helper.succeed();
+    }
+
+    private static LootContext lootContext(GameTestHelper helper, BrassDiverEntity diver,
+                                           DamageSource source, Player player) {
+        return new LootContext.Builder(helper.getLevel())
+                .withOptionalRandomSeed(123456789L)
+                .withParameter(LootContextParams.ORIGIN, diver.position())
+                .withParameter(LootContextParams.THIS_ENTITY, diver)
+                .withParameter(LootContextParams.DAMAGE_SOURCE, source)
+                .withOptionalParameter(LootContextParams.KILLER_ENTITY, source.getEntity())
+                .withOptionalParameter(LootContextParams.DIRECT_KILLER_ENTITY, source.getDirectEntity())
+                .withOptionalParameter(LootContextParams.LAST_DAMAGE_PLAYER, player)
+                .create(LootContextParamSets.ENTITY);
+    }
+
+    private static int count(List<ItemStack> stacks, Item item) {
+        int count = 0;
+        for (ItemStack stack : stacks) {
+            if (stack.is(item)) {
+                count += stack.getCount();
+            }
+        }
+        return count;
     }
 
     private static IronGolem target(GameTestHelper helper, BlockPos pos) {
