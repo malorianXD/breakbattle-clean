@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @PrefixGameTestTemplate(false)
 public final class BrassDiverGameTests {
     private static final String TEMPLATE = "brassdiver_test";
-    private static final BlockPos DIVER_POS = new BlockPos(17, 1, 17);
+    private static final BlockPos DIVER_POS = new BlockPos(17, 2, 17);
 
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
     public static void attributesAndDimensions(GameTestHelper helper) {
@@ -43,7 +43,7 @@ public final class BrassDiverGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
     public static void crushDamage(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
-        IronGolem target = target(helper, new BlockPos(17, 1, 19));
+        IronGolem target = target(helper, new BlockPos(17, 2, 19));
         float before = target.getHealth();
         try {
             invoke(diver, "performCrush");
@@ -62,37 +62,13 @@ public final class BrassDiverGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 160)
     public static void harpoonProjectile(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
-        IronGolem target = target(helper, new BlockPos(17, 1, 7));
+        IronGolem target = target(helper, new BlockPos(17, 2, 7));
         float before = target.getHealth();
         AtomicBoolean sawHarpoon = new AtomicBoolean();
-        System.out.println("BRASSDIVER_DEBUG harpoon start diver=" + diver.position()
-                + " yaw=" + diver.getYRot() + " target=" + target.position()
-                + " targetHealth=" + target.getHealth() + " targetBB=" + target.getBoundingBox());
-        for (int y = 0; y < 4; y++) {
-            BlockPos relative = new BlockPos(17, y, 7);
-            System.out.println("BRASSDIVER_DEBUG floor relative=" + relative
-                    + " absolute=" + helper.absolutePos(relative)
-                    + " block=" + helper.getLevel().getBlockState(helper.absolutePos(relative)));
-        }
         helper.onEachTick(() -> {
-            java.util.List<HarpoonEntity> harpoons = helper.getLevel().getEntitiesOfClass(HarpoonEntity.class,
-                    diver.getBoundingBox().inflate(40.0D));
-            if (!harpoons.isEmpty()) {
+            if (!helper.getLevel().getEntitiesOfClass(HarpoonEntity.class,
+                    diver.getBoundingBox().inflate(40.0D)).isEmpty()) {
                 sawHarpoon.set(true);
-            }
-            if (helper.getTick() <= 20L || helper.getTick() % 20L == 0L) {
-                System.out.println("BRASSDIVER_DEBUG tick=" + helper.getTick()
-                        + " harpoons=" + harpoons.size()
-                        + " arrow=" + (harpoons.isEmpty() ? "none" : harpoons.get(0).position()
-                                + " delta=" + harpoons.get(0).getDeltaMovement())
-                        + " target=" + target.position() + " health=" + target.getHealth());
-                if (helper.getTick() <= 8L && !harpoons.isEmpty()) {
-                    HarpoonEntity arrow = harpoons.get(0);
-                    System.out.println("BRASSDIVER_DEBUG collision arrowBB=" + arrow.getBoundingBox()
-                            + " arrowBlock=" + helper.getLevel().getBlockState(arrow.blockPosition())
-                            + " targetBB=" + target.getBoundingBox()
-                            + " targetBlock=" + helper.getLevel().getBlockState(target.blockPosition()));
-                }
             }
         });
         try {
@@ -114,7 +90,7 @@ public final class BrassDiverGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
     public static void pressureBurstDamage(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
-        IronGolem target = target(helper, new BlockPos(17, 1, 19));
+        IronGolem target = target(helper, new BlockPos(17, 2, 19));
         float before = target.getHealth();
         try {
             invoke(diver, "performPressureBurst");
@@ -133,7 +109,7 @@ public final class BrassDiverGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 120)
     public static void combatGoalUsesCrush(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawn(ModEntities.BRASS_DIVER.get(), DIVER_POS);
-        IronGolem target = target(helper, new BlockPos(17, 1, 19));
+        IronGolem target = target(helper, new BlockPos(17, 2, 19));
         float before = target.getHealth();
         AtomicBoolean sawCrush = new AtomicBoolean();
         try {
@@ -163,8 +139,9 @@ public final class BrassDiverGameTests {
 
     private static IronGolem target(GameTestHelper helper, BlockPos pos) {
         IronGolem target = helper.spawnWithNoFreeWill(EntityType.IRON_GOLEM, pos);
-        target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(10000.0D);
-        target.setHealth(10000.0F);
+        // 1.19.2 clamps MAX_HEALTH to 1024; 1000 is enough for every attack check.
+        target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000.0D);
+        target.setHealth(1000.0F);
         return target;
     }
 
