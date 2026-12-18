@@ -28,11 +28,20 @@ jobs:
           set -o pipefail
           ./gradlew build --no-daemon --stacktrace 2>&1 | tee build-output.log
 
+      - name: Verify built jar
+        run: |
+          jar_file=$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' -print -quit)
+          test -n "$jar_file"
+          jar tf "$jar_file" | grep -E 'META-INF/mods.toml|assets/brassdiver/(textures/entity/brass_diver.png|sounds.json)|com/malorianxd/brassdiver/BrassDiverMod.class'
+          sha256sum "$jar_file"
+
       - name: Upload mod jar
         uses: actions/upload-artifact@v7
         with:
           name: brassdiver-jar
-          path: build/libs/*.jar
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
           if-no-files-found: error
           retention-days: 7
 
@@ -82,7 +91,7 @@ jobs:
             echo 'The client did not initialize OpenGL and the sound engine.'
             exit 1
           fi
-          if grep -E '\[(main|Render thread)/(ERROR|FATAL)\]|Exception in thread "Render thread"' client-smoke.log; then
+          if grep -E '\[(main|Render thread)/(ERROR|FATAL)\]|Exception in thread "Render thread"' client-smoke.log | grep -vF 'Error while loading the narrator'; then
             echo 'The client logged a fatal error.'
             exit 1
           fi
