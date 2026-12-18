@@ -1,0 +1,14 @@
+{
+  "entity.brassdiver.brass_diver": "Латунный водолаз",
+  "entity.brassdiver.harpoon": "Зазубренный гарпун",
+  "item.brassdiver.brass_diver_spawn_egg": "Яйцо призыва латунного водолаза",
+  "subtitles.brassdiver.brass_diver.ambient": "Шипят клапаны водолаза",
+  "subtitles.brassdiver.brass_diver.hurt": "Броня водолаза прогибается",
+  "subtitles.brassdiver.brass_diver.death": "Шлем водолаза разрушается",
+  "subtitles.brassdiver.brass_diver.step": "Тяжёлый водолазный ботинок",
+  "subtitles.brassdiver.brass_diver.attack_crush": "Захват давления смыкается",
+  "subtitles.brassdiver.brass_diver.attack_harpoon": "Гарпун вылетает",
+  "subtitles.brassdiver.brass_diver.attack_burst": "Клапан сбрасывает давление",
+  "subtitles.brassdiver.brass_diver.harpoon_hit": "Гарпун пробивает цель",
+  "subtitles.brassdiver.brass_diver.valve": "Поворачивается латунный клапан"
+}

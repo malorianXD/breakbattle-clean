@@ -1,0 +1,16 @@
+# Gradle / ForgeGradle
+.gradle/
+build/
+run/
+run-data/
+src/generated/resources/
+*.ipr
+*.iml
+*.iws
+.idea/
+.vscode/
+
+# Local tools and generated previews
+.tools/
+*.log
+.DS_Store

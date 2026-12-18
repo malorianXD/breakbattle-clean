@@ -1,0 +1,529 @@
+package com.malorianxd.brassdiver.entity;
+
+import com.malorianxd.brassdiver.registry.ModEntities;
+import com.malorianxd.brassdiver.registry.ModSounds;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
+import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
+import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
+import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
+import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ServerLevelAccessor;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.EnumSet;
+import java.util.List;
+
+/**
+ * The Brass Diver is deliberately not a reskinned golem or warden.
+ * Its close attack clamps and pulls, its ranged attack fires a physical
+ * harpoon, and its defensive attack vents a radial pressure wave.
+ */
+public class BrassDiverEntity extends Monster {
+    private static final EntityDataAccessor<Integer> DATA_ATTACK_ID =
+            SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_ATTACK_TICK =
+            SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
+
+    private int globalCooldown;
+    private int crushCooldown;
+    private int harpoonCooldown = 35;
+    private int burstCooldown = 90;
+
+    public BrassDiverEntity(EntityType<? extends Monster> type, Level level) {
+        super(type, level);
+        this.xpReward = 80;
+    }
+
+    public static AttributeSupplier.Builder createAttributes() {
+        return Monster.createMobAttributes()
+                // Minecraft stores health in half-hearts: 300 = 150 hearts.
+                .add(Attributes.MAX_HEALTH, 300.0D)
+                .add(Attributes.MOVEMENT_SPEED, 0.25D)
+                .add(Attributes.ATTACK_DAMAGE, 32.0D)
+                .add(Attributes.FOLLOW_RANGE, 40.0D)
+                .add(Attributes.ARMOR, 18.0D)
+                .add(Attributes.ARMOR_TOUGHNESS, 8.0D)
+                .add(Attributes.KNOCKBACK_RESISTANCE, 1.0D);
+    }
+
+    @Override
+    protected void defineSynchedData() {
+        super.defineSynchedData();
+        this.entityData.define(DATA_ATTACK_ID, AttackType.NONE.id);
+        this.entityData.define(DATA_ATTACK_TICK, 0);
+    }
+
+    @Override
+    protected void registerGoals() {
+        this.goalSelector.addGoal(0, new FloatGoal(this));
+        this.goalSelector.addGoal(1, new DiverCombatGoal(this));
+        this.goalSelector.addGoal(3, new WaterAvoidingRandomStrollGoal(this, 0.65D));
+        this.goalSelector.addGoal(4, new LookAtPlayerGoal(this, 12.0F));
+        this.goalSelector.addGoal(5, new RandomLookAroundGoal(this));
+
+        this.targetSelector.addGoal(1, new HurtByTargetGoal(this));
+        this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, true));
+    }
+
+    public static boolean checkSpawnRules(
+            EntityType<BrassDiverEntity> type,
+            ServerLevelAccessor level,
+            MobSpawnType spawnType,
+            BlockPos pos,
+            RandomSource random
+    ) {
+        return level.getDifficulty() != Difficulty.PEACEFUL
+                && level.getRawBrightness(pos, 0) <= 7
+                && Monster.checkMonsterSpawnRules(type, level, spawnType, pos, random);
+    }
+
+    @Override
+    public void aiStep() {
+        super.aiStep();
+        if (!this.level.isClientSide) {
+            this.globalCooldown = Math.max(0, this.globalCooldown - 1);
+            this.crushCooldown = Math.max(0, this.crushCooldown - 1);
+            this.harpoonCooldown = Math.max(0, this.harpoonCooldown - 1);
+            this.burstCooldown = Math.max(0, this.burstCooldown - 1);
+        }
+
+        if (this.random.nextInt(1100) == 0) {
+            this.playSound(ModSounds.AMBIENT.get(), 0.65F, 0.62F);
+        }
+    }
+
+    @Override
+    protected float getStandingEyeHeight(Pose pose, EntityDimensions dimensions) {
+        return 3.12F;
+    }
+
+    @Override
+    public boolean isPushable() {
+        return false;
+    }
+
+    @Override
+    protected void playStepSound(BlockPos pos, BlockState state) {
+        this.playSound(ModSounds.STEP.get(), 0.32F, 0.55F);
+    }
+
+    @Override
+    protected SoundEvent getAmbientSound() {
+        return ModSounds.AMBIENT.get();
+    }
+
+    @Override
+    protected SoundEvent getHurtSound(DamageSource source) {
+        return ModSounds.HURT.get();
+    }
+
+    @Override
+    protected SoundEvent getDeathSound() {
+        return ModSounds.DEATH.get();
+    }
+
+    @Override
+    protected float getSoundVolume() {
+        return 1.35F;
+    }
+
+    @Override
+    public float getVoicePitch() {
+        return 0.62F;
+    }
+
+    public AttackType getAttackType() {
+        return AttackType.byId(this.entityData.get(DATA_ATTACK_ID));
+    }
+
+    public int getAttackTick() {
+        return this.entityData.get(DATA_ATTACK_TICK);
+    }
+
+    private void setAttackTick(int tick) {
+        this.entityData.set(DATA_ATTACK_TICK, tick);
+    }
+
+    /** Returns a normalized animation position, including the render partial tick. */
+    public float getAttackProgress(float ageInTicks) {
+        AttackType attack = this.getAttackType();
+        if (attack == AttackType.NONE) {
+            return 0.0F;
+        }
+        float partialTick = Mth.clamp(ageInTicks - this.tickCount, 0.0F, 1.0F);
+        return Mth.clamp((this.getAttackTick() + partialTick) / attack.duration, 0.0F, 1.0F);
+    }
+
+    private void beginAttack(AttackType attack) {
+        this.entityData.set(DATA_ATTACK_ID, attack.id);
+        this.entityData.set(DATA_ATTACK_TICK, 0);
+        this.level.broadcastEntityEvent(this, (byte) attack.eventId);
+        this.playSound(ModSounds.VALVE.get(), 1.0F, attack == AttackType.PRESSURE_BURST ? 0.45F : 0.7F);
+    }
+
+    private void finishAttack(AttackType attack) {
+        this.globalCooldown = 10;
+        switch (attack) {
+            case CRUSH:
+                this.crushCooldown = 38;
+                break;
+            case HARPOON:
+                this.harpoonCooldown = 64;
+                break;
+            case PRESSURE_BURST:
+                this.burstCooldown = 125;
+                break;
+            default:
+                break;
+        }
+        this.entityData.set(DATA_ATTACK_TICK, 0);
+        this.entityData.set(DATA_ATTACK_ID, AttackType.NONE.id);
+    }
+
+    private void cancelAttack() {
+        this.entityData.set(DATA_ATTACK_TICK, 0);
+        this.entityData.set(DATA_ATTACK_ID, AttackType.NONE.id);
+    }
+
+    private void performAttack(AttackType attack, LivingEntity target) {
+        if (!this.level.isClientSide && target.isAlive()) {
+            switch (attack) {
+                case CRUSH:
+                    this.performCrush();
+                    break;
+                case HARPOON:
+                    this.performHarpoon(target);
+                    break;
+                case PRESSURE_BURST:
+                    this.performPressureBurst();
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    /** A short-range clamp: damage, a pull toward the diver, and a brief pin. */
+    private void performCrush() {
+        Vec3 forward = this.horizontalViewVector();
+        AABB area = this.getBoundingBox().inflate(2.1D, 0.8D, 2.1D);
+        List<LivingEntity> victims = this.level.getEntitiesOfClass(
+                LivingEntity.class,
+                area,
+                entity -> entity != this && entity.isAlive() && !(entity instanceof BrassDiverEntity)
+        );
+        float damage = (float) this.getAttributeValue(Attributes.ATTACK_DAMAGE);
+        boolean connected = false;
+
+        for (LivingEntity victim : victims) {
+            Vec3 offset = victim.position().subtract(this.position());
+            Vec3 horizontal = new Vec3(offset.x, 0.0D, offset.z);
+            double distance = horizontal.length();
+            if (distance > 3.65D || (distance > 0.001D && horizontal.normalize().dot(forward) < -0.15D)) {
+                continue;
+            }
+            if (victim.hurt(DamageSource.mobAttack(this), damage)) {
+                connected = true;
+                victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 65, 2), this);
+                victim.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, 80, 1), this);
+                victim.setDeltaMovement(victim.getDeltaMovement().multiply(0.3D, 1.0D, 0.3D));
+                if (distance > 0.001D) {
+                    Vec3 pull = horizontal.normalize().scale(-0.32D);
+                    victim.push(pull.x, 0.025D, pull.z);
+                }
+            }
+        }
+
+        if (connected) {
+            this.playSound(ModSounds.CRUSH.get(), 1.65F, 0.58F);
+            this.spawnImpactParticles(this.getX() + forward.x * 1.8D,
+                    this.getY() + 1.0D, this.getZ() + forward.z * 1.8D, 22);
+        }
+    }
+
+    /** Fires a real entity projectile rather than using a warden sonic beam. */
+    private void performHarpoon(LivingEntity target) {
+        if (this.distanceTo(target) > 18.0D || !this.hasLineOfSight(target)) {
+            return;
+        }
+        Vec3 forward = this.horizontalViewVector();
+        Vec3 origin = new Vec3(this.getX(), this.getY() + 2.75D, this.getZ()).add(forward.scale(0.85D));
+        Vec3 aim = new Vec3(target.getX(), target.getY() + target.getEyeHeight() * 0.7D, target.getZ());
+        Vec3 direction = aim.subtract(origin).normalize();
+
+        HarpoonEntity harpoon = new HarpoonEntity(ModEntities.HARPOON.get(), this, this.level);
+        harpoon.setPos(origin.x, origin.y, origin.z);
+        harpoon.setBaseDamage(24.0D);
+        harpoon.shoot(direction.x, direction.y, direction.z, 1.7F, 0.25F);
+        this.level.addFreshEntity(harpoon);
+        this.playSound(ModSounds.HARPOON.get(), 1.45F, 0.68F);
+    }
+
+    /** A radial valve vent. It has no beam, no sonic boom and no darkness effect. */
+    private void performPressureBurst() {
+        final double radius = 5.4D;
+        AABB area = this.getBoundingBox().inflate(radius, 1.4D, radius);
+        List<LivingEntity> victims = this.level.getEntitiesOfClass(
+                LivingEntity.class,
+                area,
+                entity -> entity != this && entity.isAlive() && !(entity instanceof BrassDiverEntity)
+        );
+        boolean connected = false;
+        for (LivingEntity victim : victims) {
+            Vec3 offset = victim.position().subtract(this.position());
+            Vec3 horizontal = new Vec3(offset.x, 0.0D, offset.z);
+            double distance = horizontal.length();
+            if (distance > radius || !this.hasLineOfSight(victim)) {
+                continue;
+            }
+            if (victim.hurt(DamageSource.mobAttack(this), 25.0F)) {
+                connected = true;
+                victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 85, 1), this);
+                victim.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, 0), this);
+                if (distance > 0.001D) {
+                    Vec3 push = horizontal.normalize().scale(0.82D);
+                    victim.push(push.x, 0.08D, push.z);
+                }
+            }
+        }
+
+        this.spawnPressureRing();
+        this.playSound(ModSounds.BURST.get(), 1.8F, 0.52F);
+        if (connected) {
+            this.spawnImpactParticles(this.getX(), this.getY() + 1.0D, this.getZ(), 36);
+        }
+    }
+
+    private Vec3 horizontalViewVector() {
+        Vec3 view = this.getViewVector(1.0F);
+        Vec3 horizontal = new Vec3(view.x, 0.0D, view.z);
+        return horizontal.lengthSqr() < 1.0E-5D ? new Vec3(0.0D, 0.0D, 1.0D) : horizontal.normalize();
+    }
+
+    private void spawnImpactParticles(double x, double y, double z, int count) {
+        if (this.level instanceof ServerLevel) {
+            ServerLevel serverLevel = (ServerLevel) this.level;
+            serverLevel.sendParticles(ParticleTypes.BUBBLE, x, y, z, count, 0.45D, 0.35D, 0.45D, 0.08D);
+            serverLevel.sendParticles(ParticleTypes.CLOUD, x, y, z, Math.max(4, count / 3), 0.3D, 0.25D, 0.3D, 0.025D);
+        }
+    }
+
+    private void spawnPressureRing() {
+        if (!(this.level instanceof ServerLevel)) {
+            return;
+        }
+        ServerLevel serverLevel = (ServerLevel) this.level;
+        for (int ring = 0; ring < 3; ring++) {
+            double radius = 1.4D + ring * 1.75D;
+            for (int i = 0; i < 40; i++) {
+                double angle = i * Math.PI * 2.0D / 40.0D;
+                double x = this.getX() + Math.cos(angle) * radius;
+                double z = this.getZ() + Math.sin(angle) * radius;
+                serverLevel.sendParticles(ParticleTypes.BUBBLE,
+                        x, this.getY() + 0.18D + ring * 0.28D, z,
+                        1, 0.0D, 0.08D, 0.0D, 0.035D);
+            }
+        }
+        serverLevel.sendParticles(ParticleTypes.CLOUD,
+                this.getX(), this.getY() + 0.8D, this.getZ(),
+                28, 2.8D, 0.35D, 2.8D, 0.04D);
+    }
+
+    @Override
+    public void handleEntityEvent(byte eventId) {
+        if (this.level.isClientSide && AttackType.byEvent(eventId) != AttackType.NONE) {
+            // A small client-side valve puff supplements the server-authoritative hit effects.
+            for (int i = 0; i < 10; i++) {
+                double angle = this.random.nextDouble() * Math.PI * 2.0D;
+                this.level.addParticle(ParticleTypes.BUBBLE,
+                        this.getX() + Math.cos(angle) * 0.65D,
+                        this.getY() + 3.25D,
+                        this.getZ() + Math.sin(angle) * 0.65D,
+                        Math.cos(angle) * 0.08D, 0.12D, Math.sin(angle) * 0.08D);
+            }
+        }
+        super.handleEntityEvent(eventId);
+    }
+
+    public enum AttackType {
+        NONE(0, 0, 0, 0),
+        CRUSH(1, 36, 18, 60),
+        HARPOON(2, 44, 20, 61),
+        PRESSURE_BURST(3, 52, 26, 62);
+
+        private final int id;
+        private final int duration;
+        private final int hitTick;
+        private final int eventId;
+
+        AttackType(int id, int duration, int hitTick, int eventId) {
+            this.id = id;
+            this.duration = duration;
+            this.hitTick = hitTick;
+            this.eventId = eventId;
+        }
+
+        public static AttackType byId(int id) {
+            for (AttackType type : values()) {
+                if (type.id == id) {
+                    return type;
+                }
+            }
+            return NONE;
+        }
+
+        public static AttackType byEvent(int eventId) {
+            for (AttackType type : values()) {
+                if (type.eventId == eventId && type != NONE) {
+                    return type;
+                }
+            }
+            return NONE;
+        }
+    }
+
+    /** Server-authoritative attack timing; the client only receives the animation state. */
+    private static final class DiverCombatGoal extends Goal {
+        private final BrassDiverEntity diver;
+        private AttackType attack = AttackType.NONE;
+        private int attackTick;
+        private boolean hitDone;
+
+        private DiverCombatGoal(BrassDiverEntity diver) {
+            this.diver = diver;
+            this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
+        }
+
+        @Override
+        public boolean canUse() {
+            LivingEntity target = this.diver.getTarget();
+            return target != null && target.isAlive() && this.diver.distanceToSqr(target) <= 28.0D * 28.0D;
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            LivingEntity target = this.diver.getTarget();
+            return target != null && target.isAlive()
+                    && (this.attack != AttackType.NONE || this.diver.distanceToSqr(target) <= 32.0D * 32.0D);
+        }
+
+        @Override
+        public boolean isInterruptable() {
+            return this.attack == AttackType.NONE;
+        }
+
+        @Override
+        public boolean requiresUpdateEveryTick() {
+            return true;
+        }
+
+        @Override
+        public void start() {
+            this.attack = AttackType.NONE;
+            this.attackTick = 0;
+            this.hitDone = false;
+        }
+
+        @Override
+        public void stop() {
+            if (this.attack != AttackType.NONE) {
+                this.diver.cancelAttack();
+            }
+            this.attack = AttackType.NONE;
+            this.attackTick = 0;
+            this.hitDone = false;
+            this.diver.getNavigation().stop();
+        }
+
+        @Override
+        public void tick() {
+            LivingEntity target = this.diver.getTarget();
+            if (target == null) {
+                return;
+            }
+            this.diver.getLookControl().setLookAt(target, 35.0F, 35.0F);
+
+            if (this.attack != AttackType.NONE) {
+                this.diver.getNavigation().stop();
+                this.attackTick++;
+                this.diver.setAttackTick(this.attackTick);
+                if (!this.hitDone && this.attackTick >= this.attack.hitTick) {
+                    this.hitDone = true;
+                    this.diver.performAttack(this.attack, target);
+                }
+                if (this.attackTick >= this.attack.duration) {
+                    AttackType finished = this.attack;
+                    this.attack = AttackType.NONE;
+                    this.attackTick = 0;
+                    this.hitDone = false;
+                    this.diver.finishAttack(finished);
+                }
+                return;
+            }
+
+            double distance = this.diver.distanceTo(target);
+            if (distance > 2.65D) {
+                this.diver.getNavigation().moveTo(target, 1.0D);
+            } else {
+                this.diver.getNavigation().stop();
+            }
+
+            if (this.diver.globalCooldown > 0 || !this.diver.hasLineOfSight(target)) {
+                return;
+            }
+            AttackType next = this.chooseAttack(distance);
+            if (next != AttackType.NONE) {
+                this.attack = next;
+                this.attackTick = 0;
+                this.hitDone = false;
+                this.diver.getNavigation().stop();
+                this.diver.beginAttack(next);
+            }
+        }
+
+        private AttackType chooseAttack(double distance) {
+            if (distance <= 3.7D) {
+                if (this.diver.burstCooldown <= 0 && this.diver.random.nextInt(4) == 0) {
+                    return AttackType.PRESSURE_BURST;
+                }
+                if (this.diver.crushCooldown <= 0) {
+                    return AttackType.CRUSH;
+                }
+            }
+            if (distance <= 5.5D && this.diver.burstCooldown <= 0 && this.diver.random.nextInt(3) == 0) {
+                return AttackType.PRESSURE_BURST;
+            }
+            if (distance <= 17.0D && this.diver.harpoonCooldown <= 0) {
+                return AttackType.HARPOON;
+            }
+            return AttackType.NONE;
+        }
+    }
+}

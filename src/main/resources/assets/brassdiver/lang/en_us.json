@@ -1,0 +1,14 @@
+{
+  "entity.brassdiver.brass_diver": "Brass Diver",
+  "entity.brassdiver.harpoon": "Barbed Harpoon",
+  "item.brassdiver.brass_diver_spawn_egg": "Brass Diver Spawn Egg",
+  "subtitles.brassdiver.brass_diver.ambient": "Diver's valves hiss",
+  "subtitles.brassdiver.brass_diver.hurt": "Diver's armor dents",
+  "subtitles.brassdiver.brass_diver.death": "Diver's helmet fails",
+  "subtitles.brassdiver.brass_diver.step": "Heavy diving boot",
+  "subtitles.brassdiver.brass_diver.attack_crush": "Pressure clamp closes",
+  "subtitles.brassdiver.brass_diver.attack_harpoon": "Harpoon launches",
+  "subtitles.brassdiver.brass_diver.attack_burst": "Pressure valve bursts",
+  "subtitles.brassdiver.brass_diver.harpoon_hit": "Harpoon punches through",
+  "subtitles.brassdiver.brass_diver.valve": "Brass valve turns"
+}
