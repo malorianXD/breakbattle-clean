@@ -36,6 +36,27 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Smoke test dedicated server
+        run: |
+          mkdir -p run
+          printf 'eula=true\n' > run/eula.txt
+          set +e
+          timeout 180 ./gradlew runServer --no-daemon > server-smoke.log 2>&1
+          status=$?
+          set -e
+          tail -120 server-smoke.log
+          if ! grep -q 'Done (' server-smoke.log; then
+            echo 'The dedicated server did not reach the ready state.'
+            exit 1
+          fi
+          if grep -E '\[(main|Server thread)/(ERROR|FATAL)\]|Exception in thread "Server thread"' server-smoke.log; then
+            echo 'The dedicated server logged a fatal error.'
+            exit 1
+          fi
+          if [ "$status" -ne 0 ] && [ "$status" -ne 124 ]; then
+            exit "$status"
+          fi
+
       - name: Attach Gradle diagnostics
         if: failure()
         env:
@@ -48,7 +69,8 @@ jobs:
 
           repo = os.environ['GITHUB_REPOSITORY']
           sha = os.environ['GITHUB_SHA']
-          with open('build-output.log', encoding='utf-8', errors='replace') as handle:
+          log_path = 'server-smoke.log' if os.path.exists('server-smoke.log') else 'build-output.log'
+          with open(log_path, encoding='utf-8', errors='replace') as handle:
               log = handle.read()
           runs = json.loads(subprocess.check_output(
               ['gh', 'api', f'repos/{repo}/commits/{sha}/check-runs'],
@@ -57,8 +79,8 @@ jobs:
           job = next(run for run in runs['check_runs'] if run['name'] == 'build')
           payload = {
               'output': {
-                  'title': 'Gradle build failed',
-                  'summary': 'The final 60,000 characters of the Gradle output are below.',
+                  'title': 'Dedicated server smoke test failed' if log_path == 'server-smoke.log' else 'Gradle build failed',
+                  'summary': f'The final 60,000 characters of {log_path} are below.',
                   'text': '```text\n' + log[-60000:] + '\n```',
               }
           }
@@ -76,6 +98,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: brassdiver-build-log
-          path: build-output.log
+          path: |
+            build-output.log
+            server-smoke.log
           if-no-files-found: ignore
           retention-days: 7
