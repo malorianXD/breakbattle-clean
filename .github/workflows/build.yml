@@ -66,6 +66,30 @@ jobs:
             exit "$status"
           fi
 
+      - name: Smoke test client
+        run: |
+          if ! command -v xvfb-run > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb
+          fi
+          touch run/options.txt
+          set +e
+          ALSOFT_DRIVERS=null timeout 180 xvfb-run -a ./gradlew runClient --no-daemon > client-smoke.log 2>&1
+          status=$?
+          set -e
+          tail -120 client-smoke.log
+          if ! grep -q 'Backend library: LWJGL' client-smoke.log || ! grep -q 'Sound engine started' client-smoke.log; then
+            echo 'The client did not initialize OpenGL and the sound engine.'
+            exit 1
+          fi
+          if grep -E '\[(main|Render thread)/(ERROR|FATAL)\]|Exception in thread "Render thread"' client-smoke.log; then
+            echo 'The client logged a fatal error.'
+            exit 1
+          fi
+          if [ "$status" -ne 0 ] && [ "$status" -ne 124 ]; then
+            exit "$status"
+          fi
+
       - name: Attach Gradle diagnostics
         if: failure()
         env:
@@ -78,7 +102,12 @@ jobs:
 
           repo = os.environ['GITHUB_REPOSITORY']
           sha = os.environ['GITHUB_SHA']
-          log_path = 'server-smoke.log' if os.path.exists('server-smoke.log') else 'build-output.log'
+          log_titles = {
+              'client-smoke.log': 'Client smoke test failed',
+              'server-smoke.log': 'Dedicated server smoke test failed',
+              'build-output.log': 'Gradle build failed',
+          }
+          log_path = next(path for path in log_titles if os.path.exists(path))
           with open(log_path, encoding='utf-8', errors='replace') as handle:
               log = handle.read()
           runs = json.loads(subprocess.check_output(
@@ -88,7 +117,7 @@ jobs:
           job = next(run for run in runs['check_runs'] if run['name'] == 'build')
           payload = {
               'output': {
-                  'title': 'Dedicated server smoke test failed' if log_path == 'server-smoke.log' else 'Gradle build failed',
+                  'title': log_titles[log_path],
                   'summary': f'The final 60,000 characters of {log_path} are below.',
                   'text': '```text\n' + log[-60000:] + '\n```',
               }
@@ -110,5 +139,6 @@ jobs:
           path: |
             build-output.log
             server-smoke.log
+            client-smoke.log
           if-no-files-found: ignore
           retention-days: 7
