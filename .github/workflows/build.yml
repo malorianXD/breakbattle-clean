@@ -48,7 +48,6 @@ jobs:
             'simulation-distance=4' \
             'sync-chunk-writes=false' \
             'generate-structures=false' \
-            'level-type=minecraft\:flat' \
             > run/server.properties
           set +e
           timeout 180 ./gradlew runServer --no-daemon > server-smoke.log 2>&1
