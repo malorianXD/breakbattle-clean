@@ -65,10 +65,21 @@ public final class BrassDiverGameTests {
         IronGolem target = target(helper, new BlockPos(17, 1, 7));
         float before = target.getHealth();
         AtomicBoolean sawHarpoon = new AtomicBoolean();
+        System.out.println("BRASSDIVER_DEBUG harpoon start diver=" + diver.position()
+                + " yaw=" + diver.getYRot() + " target=" + target.position()
+                + " targetHealth=" + target.getHealth());
         helper.onEachTick(() -> {
-            if (!helper.getLevel().getEntitiesOfClass(HarpoonEntity.class,
-                    diver.getBoundingBox().inflate(40.0D)).isEmpty()) {
+            java.util.List<HarpoonEntity> harpoons = helper.getLevel().getEntitiesOfClass(HarpoonEntity.class,
+                    diver.getBoundingBox().inflate(40.0D));
+            if (!harpoons.isEmpty()) {
                 sawHarpoon.set(true);
+            }
+            if (helper.getTick() <= 20L || helper.getTick() % 20L == 0L) {
+                System.out.println("BRASSDIVER_DEBUG tick=" + helper.getTick()
+                        + " harpoons=" + harpoons.size()
+                        + " arrow=" + (harpoons.isEmpty() ? "none" : harpoons.get(0).position()
+                                + " delta=" + harpoons.get(0).getDeltaMovement())
+                        + " target=" + target.position() + " health=" + target.getHealth());
             }
         });
         try {
