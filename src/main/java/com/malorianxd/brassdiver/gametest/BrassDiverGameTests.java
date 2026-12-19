@@ -1,5 +1,6 @@
 package com.malorianxd.brassdiver.gametest;
 
+import com.malorianxd.brassdiver.BrassDiverCommonConfig;
 import com.malorianxd.brassdiver.BrassDiverMod;
 import com.malorianxd.brassdiver.entity.BrassDiverEntity;
 import com.malorianxd.brassdiver.entity.CorruptedBrassDiverEntity;
@@ -8,13 +9,19 @@ import com.malorianxd.brassdiver.entity.PlayerHarpoonEntity;
 import com.malorianxd.brassdiver.item.HarpoonGunItem;
 import com.malorianxd.brassdiver.registry.ModEntities;
 import com.malorianxd.brassdiver.registry.ModItems;
+import com.malorianxd.brassdiver.registry.ModSounds;
 import com.malorianxd.brassdiver.spawner.BrassDiverDirectorSpawner;
 import com.malorianxd.brassdiver.util.ChainRenderMath;
+import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Difficulty;
@@ -53,6 +60,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Server-side checks for the real entity, chain projectile and walk cycle. */
@@ -130,9 +138,9 @@ public final class BrassDiverGameTests {
                 helper.fail("The hook did not attach a chain", diver);
             }
             float damage = before - target.getHealth();
-            if (!target.isAlive() || damage <= 0.0F || damage > BrassDiverEntity.CHAIN_DAMAGE + 0.01F) {
+            if (!target.isAlive() || damage <= 0.0F || damage > diver.getHarpoonDamage() + 0.01F) {
                 helper.fail("Healthy-target chain damage was outside the physical range, max "
-                        + BrassDiverEntity.CHAIN_DAMAGE, target);
+                        + diver.getHarpoonDamage(), target);
             }
             if (target.hasEffect(MobEffects.MOVEMENT_SLOWDOWN) || target.hasEffect(MobEffects.WEAKNESS)) {
                 helper.fail("The chain retained the old arrow debuffs", target);
@@ -178,9 +186,9 @@ public final class BrassDiverGameTests {
             if (damage <= 0.0F) {
                 helper.fail("The armored target did not receive chain damage", target);
             }
-            if (damage >= BrassDiverEntity.CHAIN_DAMAGE) {
+            if (damage >= diver.getHarpoonDamage()) {
                 helper.fail("Armor did not reduce the base chain damage of "
-                        + BrassDiverEntity.CHAIN_DAMAGE, target);
+                        + diver.getHarpoonDamage(), target);
             }
             if (diver.getChainTarget() != target) {
                 helper.fail("The surviving armored target was not hooked", diver);
@@ -683,9 +691,10 @@ public final class BrassDiverGameTests {
         RandomSource random = RandomSource.create(991737L);
         for (int i = 0; i < 2048; i++) {
             int delay = BrassDiverDirectorSpawner.nextSpawnDelay(random);
-            if (!check(helper, delay >= BrassDiverDirectorSpawner.MIN_SPAWN_INTERVAL_TICKS
-                            && delay <= BrassDiverDirectorSpawner.MAX_SPAWN_INTERVAL_TICKS,
-                    "Director interval outside 3600–8400 ticks: " + delay, null)) {
+            if (!check(helper, delay >= BrassDiverCommonConfig.minSpawnIntervalTicks()
+                            && delay <= Math.max(BrassDiverCommonConfig.minSpawnIntervalTicks(),
+                            BrassDiverCommonConfig.maxSpawnIntervalTicks()),
+                    "Director interval outside configured bounds: " + delay, null)) {
                 return;
             }
         }
@@ -695,8 +704,11 @@ public final class BrassDiverGameTests {
         float rain = BrassDiverDirectorSpawner.spawnChance(false, true, false);
         float storm = BrassDiverDirectorSpawner.spawnChance(false, true, true);
         if (!check(helper, Math.abs(clearDay - 0.15F) < 1.0E-6F
-                        && night > clearDay && rain > clearDay && storm >= rain,
-                "Night/rain/thunder did not increase the director spawn chance", null)) {
+                        && Math.abs(night - 0.55F) < 1.0E-6F
+                        && Math.abs(rain - 0.70F) < 1.0E-6F
+                        && Math.abs(storm - 0.95F) < 1.0E-6F
+                        && Math.abs(BrassDiverDirectorSpawner.spawnChance(true, true, false) - 0.85F) < 1.0E-6F,
+                "Configured director weather chances changed", null)) {
             return;
         }
 
@@ -786,8 +798,10 @@ public final class BrassDiverGameTests {
                 return;
             }
             Vec3 expectedCenter = new Vec3(expected.getX() + 0.5D, expected.getY(), expected.getZ() + 0.5D);
-            if (!check(helper, created.isPersistenceRequired(),
-                    "Director spawned diver can despawn and permit duplicates", created)
+            if (!check(helper, !created.isPersistenceRequired(),
+                    "Director diver must use the idle timer instead of unconditional persistence", created)
+                    || !check(helper, created.getTarget() == player,
+                            "Director diver did not acquire its initial hunt target", created)
                     || !check(helper, created.distanceToSqr(expectedCenter) < 1.0E-6D,
                             "Director diver spawned at the wrong position", created)) {
                 return;
@@ -826,6 +840,145 @@ public final class BrassDiverGameTests {
                 level.setBlock(entry.getKey(), entry.getValue(), 3);
             }
             level.getServer().setDifficulty(previousDifficulty, false);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, batch = "directorBatch", timeoutTicks = 60)
+    public static void idleDespawnRequiresTimeAndDistance(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(DIVER_POS);
+        BrassDiverEntity diver = createIdleTestDiver(level, pos);
+        BrassDiverEntity noPlayerDiver = null;
+        ServerPlayer player = null;
+        try {
+            if (!check(helper, level.addFreshEntity(diver), "Could not add the idle despawn test diver", diver)) {
+                return;
+            }
+            player = spawnServerPlayer(helper, pos);
+            if (!check(helper, level.getNearestPlayer(diver, -1.0D) == player,
+                    "The spawned test player was not visible to nearest-player lookup", diver)) {
+                return;
+            }
+
+            diver.setTarget(player);
+            setInt(diver, "noTargetTicks", BrassDiverEntity.IDLE_DESPAWN_TICKS - 1);
+            invoke(diver, "tickIdleDespawn");
+            if (!check(helper, diver.getNoTargetTicks() == 0 && !diver.isRemoved(),
+                    "Acquiring a target did not reset the idle despawn timer", diver)) {
+                return;
+            }
+
+            diver.setTarget(null);
+            player.setPos(diver.getX() + BrassDiverEntity.IDLE_DESPAWN_DISTANCE,
+                    diver.getY(), diver.getZ());
+            setInt(diver, "noTargetTicks", BrassDiverEntity.IDLE_DESPAWN_TICKS - 1);
+            invoke(diver, "tickIdleDespawn");
+            if (!check(helper, !diver.isRemoved()
+                            && diver.getNoTargetTicks() == BrassDiverEntity.IDLE_DESPAWN_TICKS,
+                    "Tick 3600 discarded a diver before the time threshold was exceeded", diver)) {
+                return;
+            }
+
+            setInt(diver, "noTargetTicks", BrassDiverEntity.IDLE_DESPAWN_TICKS);
+            invoke(diver, "tickIdleDespawn");
+            if (!check(helper, !diver.isRemoved()
+                            && diver.getNoTargetTicks() == BrassDiverEntity.IDLE_DESPAWN_TICKS + 1,
+                    "A diver at exactly 64 blocks was discarded at tick 3601", diver)) {
+                return;
+            }
+
+            player.setPos(diver.getX() + BrassDiverEntity.IDLE_DESPAWN_DISTANCE + 0.01D,
+                    diver.getY(), diver.getZ());
+            setInt(diver, "noTargetTicks", BrassDiverEntity.IDLE_DESPAWN_TICKS - 1);
+            invoke(diver, "tickIdleDespawn");
+            if (!check(helper, !diver.isRemoved()
+                            && diver.getNoTargetTicks() == BrassDiverEntity.IDLE_DESPAWN_TICKS,
+                    "Distance alone discarded a diver at tick 3600", diver)) {
+                return;
+            }
+            invoke(diver, "tickIdleDespawn");
+            if (!check(helper, diver.isRemoved()
+                            && diver.getNoTargetTicks() == BrassDiverEntity.IDLE_DESPAWN_TICKS + 1,
+                    "Tick 3601 beyond 64 blocks did not silently discard the diver", diver)) {
+                return;
+            }
+
+            level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            noPlayerDiver = createIdleTestDiver(level, pos);
+            if (!check(helper, level.addFreshEntity(noPlayerDiver),
+                    "Could not add the no-player idle despawn test diver", noPlayerDiver)) {
+                return;
+            }
+            setInt(noPlayerDiver, "noTargetTicks", BrassDiverEntity.IDLE_DESPAWN_TICKS);
+            invoke(noPlayerDiver, "tickIdleDespawn");
+            if (!check(helper, noPlayerDiver.isRemoved(),
+                    "An idle diver with no player in the level was not discarded", noPlayerDiver)) {
+                return;
+            }
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise idle despawn: " + exception, diver);
+            return;
+        } finally {
+            diver.discard();
+            if (noPlayerDiver != null) {
+                noPlayerDiver.discard();
+            }
+            if (player != null && !player.isRemoved()) {
+                level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            }
+        }
+        helper.succeed();
+    }
+
+    private static BrassDiverEntity createIdleTestDiver(ServerLevel level, BlockPos pos) {
+        BrassDiverEntity diver = BrassDiverDirectorSpawner.createDiver(level, 0.0F);
+        diver.setPos(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D);
+        diver.removeFreeWill();
+        return diver;
+    }
+
+    /** Adds a real ServerPlayer without opening a socket; disconnected packets simply queue. */
+    private static ServerPlayer spawnServerPlayer(GameTestHelper helper, BlockPos pos) {
+        ServerLevel level = helper.getLevel();
+        ServerPlayer player = new ServerPlayer(level.getServer(), level,
+                new GameProfile(UUID.randomUUID(), "brassdiver-gametest"), null);
+        new ServerGamePacketListenerImpl(level.getServer(),
+                new Connection(PacketFlow.CLIENTBOUND), player);
+        player.setPos(pos.getX() + 2.5D, pos.getY(), pos.getZ() + 0.5D);
+        level.addNewPlayer(player);
+        return player;
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void commonConfigAndCorruptedSoundDefaults(GameTestHelper helper) {
+        BrassDiverEntity ordinary = BrassDiverDirectorSpawner.createDiver(helper.getLevel(), 0.0F);
+        BrassDiverEntity corrupted = BrassDiverDirectorSpawner.createDiver(helper.getLevel(), 1.0F);
+        try {
+            if (!check(helper, BrassDiverCommonConfig.minSpawnIntervalTicks() == 3600
+                            && BrassDiverCommonConfig.maxSpawnIntervalTicks() == 8400
+                            && Math.abs(BrassDiverCommonConfig.corruptedVariantChance() - 0.15F) < 1.0E-6F
+                            && BrassDiverCommonConfig.maxHealth(false) == 300.0D
+                            && BrassDiverCommonConfig.maxHealth(true) == 300.0D
+                            && BrassDiverCommonConfig.harpoonDamage(false) == 7.0F
+                            && BrassDiverCommonConfig.harpoonDamage(true) == 7.0F,
+                    "Common config defaults changed", null)
+                    || !check(helper, ordinary.getMaxHealth() == 300.0F
+                            && corrupted.getMaxHealth() == 300.0F
+                            && ordinary.getHarpoonDamage() == 7.0F
+                            && corrupted.getHarpoonDamage() == 7.0F,
+                            "Configured attributes were not applied to newly created divers", corrupted)
+                    || !check(helper, ModSounds.CORRUPTED_AMBIENT.get() != null
+                            && ModSounds.CORRUPTED_STEP.get() != null
+                            && ModSounds.CORRUPTED_HURT.get() != null
+                            && ModSounds.CORRUPTED_DEATH.get() != null
+                            && ModSounds.CORRUPTED_SLAM.get() != null,
+                            "A corrupted sound event is not registered", null)) {
+                return;
+            }
+        } finally {
+            ordinary.discard();
+            corrupted.discard();
         }
         helper.succeed();
     }
@@ -916,7 +1069,7 @@ public final class BrassDiverGameTests {
         try {
             // Match HarpoonEntity's real sequence: physical damage first,
             // then attachChain's effects-only discharge.
-            target.hurt(DamageSource.mobAttack(diver), BrassDiverEntity.CHAIN_DAMAGE);
+            target.hurt(DamageSource.mobAttack(diver), diver.getHarpoonDamage());
             float beforeAttach = target.getHealth();
             target.setDeltaMovement(Vec3.ZERO);
             if (!check(helper, diver.attachChain(target), "Could not attach the corrupted chain", diver)

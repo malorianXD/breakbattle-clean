@@ -1,17 +1,23 @@
 package com.malorianxd.brassdiver.item;
 
+import com.malorianxd.brassdiver.client.HarpoonGunClient;
 import com.malorianxd.brassdiver.entity.PlayerHarpoonEntity;
 import com.malorianxd.brassdiver.registry.ModEntities;
 import com.malorianxd.brassdiver.registry.ModSounds;
 import com.malorianxd.brassdiver.util.ChainRenderMath;
+import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.client.extensions.common.IClientItemExtensions;
+
+import java.util.function.Consumer;
 
 /** Player-operated winch gun with a real projectile, entity tether and block grapple. */
 public final class HarpoonGunItem extends Item {
@@ -20,6 +26,18 @@ public final class HarpoonGunItem extends Item {
 
     public HarpoonGunItem(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    public void initializeClient(Consumer<IClientItemExtensions> consumer) {
+        consumer.accept(new IClientItemExtensions() {
+            @Override
+            public HumanoidModel.ArmPose getArmPose(LivingEntity entity, InteractionHand hand, ItemStack stack) {
+                // The client helper owns the extensible Forge pose and its
+                // first-person guard; null preserves the off-hand fallback.
+                return HarpoonGunClient.getArmPose(entity, hand);
+            }
+        });
     }
 
     @Override

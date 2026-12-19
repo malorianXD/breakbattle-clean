@@ -1,5 +1,6 @@
 package com.malorianxd.brassdiver.spawner;
 
+import com.malorianxd.brassdiver.BrassDiverCommonConfig;
 import com.malorianxd.brassdiver.BrassDiverMod;
 import com.malorianxd.brassdiver.entity.BrassDiverEntity;
 import com.malorianxd.brassdiver.entity.CorruptedBrassDiverEntity;
@@ -37,17 +38,23 @@ import java.util.WeakHashMap;
 /** Server-only, event-driven spawning; vanilla biome spawn lists are not used. */
 @Mod.EventBusSubscriber(modid = BrassDiverMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class BrassDiverDirectorSpawner {
-    public static final int MIN_SPAWN_INTERVAL_TICKS = 3600;
-    public static final int MAX_SPAWN_INTERVAL_TICKS = 8400;
+    /** @deprecated Use BrassDiverCommonConfig for the live configured value. */
+    @Deprecated
+    public static final int MIN_SPAWN_INTERVAL_TICKS = BrassDiverCommonConfig.DEFAULT_MIN_SPAWN_INTERVAL_TICKS;
+    /** @deprecated Use BrassDiverCommonConfig for the live configured value. */
+    @Deprecated
+    public static final int MAX_SPAWN_INTERVAL_TICKS = BrassDiverCommonConfig.DEFAULT_MAX_SPAWN_INTERVAL_TICKS;
     public static final double UNIQUE_RADIUS = 120.0D;
     public static final double MIN_SPAWN_DISTANCE = 25.0D;
     public static final double MAX_SPAWN_DISTANCE = 45.0D;
     public static final int REQUIRED_CLEARANCE_BLOCKS = 4;
     public static final double VIEW_DOT_LIMIT = 0.2D;
-    public static final float CORRUPTED_VARIANT_CHANCE = 0.15F;
+    /** @deprecated Use BrassDiverCommonConfig for the live configured value. */
+    @Deprecated
+    public static final float CORRUPTED_VARIANT_CHANCE =
+            (float) BrassDiverCommonConfig.DEFAULT_CORRUPTED_VARIANT_CHANCE;
 
     private static final int SPAWN_ATTEMPTS = 32;
-    private static final float CLEAR_DAY_CHANCE = 0.15F;
     private static final float HUNT_SOUND_VOLUME = 3.0F;
     private static final float HUNT_SOUND_PITCH = 0.42F;
     private static final Map<ServerLevel, Integer> COUNTDOWNS = new WeakHashMap<>();
@@ -77,9 +84,9 @@ public final class BrassDiverDirectorSpawner {
     }
 
     public static int nextSpawnDelay(RandomSource random) {
-        return MIN_SPAWN_INTERVAL_TICKS + random.nextInt(
-                MAX_SPAWN_INTERVAL_TICKS - MIN_SPAWN_INTERVAL_TICKS + 1
-        );
+        int min = Math.max(1, BrassDiverCommonConfig.minSpawnIntervalTicks());
+        int max = Math.max(min, BrassDiverCommonConfig.maxSpawnIntervalTicks());
+        return min + random.nextInt(max - min + 1);
     }
 
     /** Selects one real player in this dimension, then attempts one directed spawn. */
@@ -125,7 +132,8 @@ public final class BrassDiverDirectorSpawner {
         diver.setYRot(level.random.nextFloat() * 360.0F);
         diver.finalizeSpawn(level, level.getCurrentDifficultyAt(spawnPos),
                 MobSpawnType.EVENT, null, null);
-        diver.setPersistenceRequired();
+        // Director mobs use BrassDiverEntity's explicit idle/distance timer,
+        // not an unconditional persistence flag that blocks future hunts.
         if (!level.addFreshEntity(diver)) {
             return false;
         }
@@ -149,9 +157,16 @@ public final class BrassDiverDirectorSpawner {
         return new BrassDiverEntity(ModEntities.BRASS_DIVER.get(), level);
     }
 
-    /** The upper 15% of nextFloat()'s [0,1) range is the corrupted variant. */
+    /** The upper configured tail of nextFloat()'s [0,1) range is Broken Spear. */
     public static boolean isCorruptedVariantRoll(float roll) {
-        return roll >= 1.0F - CORRUPTED_VARIANT_CHANCE;
+        float chance = Mth.clamp(BrassDiverCommonConfig.corruptedVariantChance(), 0.0F, 1.0F);
+        if (chance <= 0.0F) {
+            return false;
+        }
+        if (chance >= 1.0F) {
+            return true;
+        }
+        return roll >= 1.0F - chance;
     }
 
     /** Checks every loaded level so a second director hunt is not started elsewhere. */
@@ -180,14 +195,7 @@ public final class BrassDiverDirectorSpawner {
     }
 
     public static float spawnChance(boolean night, boolean raining, boolean thundering) {
-        float chance = night ? 0.55F : CLEAR_DAY_CHANCE;
-        if (raining) {
-            chance = Math.max(chance, night ? 0.85F : 0.70F);
-        }
-        if (thundering) {
-            chance = Math.max(chance, 0.95F);
-        }
-        return chance;
+        return BrassDiverCommonConfig.spawnChance(night, raining, thundering);
     }
 
     private static boolean shouldAttemptSpawn(ServerLevel level, RandomSource random) {

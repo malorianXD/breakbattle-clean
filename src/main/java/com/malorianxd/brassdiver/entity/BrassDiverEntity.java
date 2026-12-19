@@ -1,5 +1,6 @@
 package com.malorianxd.brassdiver.entity;
 
+import com.malorianxd.brassdiver.BrassDiverCommonConfig;
 import com.malorianxd.brassdiver.BrassDiverMod;
 import com.malorianxd.brassdiver.registry.ModEntities;
 import com.malorianxd.brassdiver.registry.ModSounds;
@@ -22,6 +23,7 @@ import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -65,6 +67,8 @@ public class BrassDiverEntity extends Monster {
     public static final double STEP_DISTANCE = 1.65D;
     public static final float CHAIN_DAMAGE = 7.0F;
     public static final int CHAIN_DURATION_TICKS = 60;
+    public static final int IDLE_DESPAWN_TICKS = 3600;
+    public static final double IDLE_DESPAWN_DISTANCE = 64.0D;
     public static final double CHAIN_BREAK_DISTANCE = 22.0D;
     public static final double CHAIN_RELEASE_DISTANCE = 2.8D;
     public static final int ATTACK_RECOVERY_TICKS = 6;
@@ -97,6 +101,7 @@ public class BrassDiverEntity extends Monster {
     private Vec3 heardNoise;
     private int noiseCooldown;
     private int noiseInvestigationTicks;
+    private int noTargetTicks;
 
     // Both sides measure actual horizontal movement. The model interpolates
     // these values, while the server uses the same distance for footfalls.
@@ -109,12 +114,27 @@ public class BrassDiverEntity extends Monster {
     public BrassDiverEntity(EntityType<? extends Monster> type, Level level) {
         super(type, level);
         this.xpReward = 80;
+        AttributeInstance maxHealth = this.getAttribute(Attributes.MAX_HEALTH);
+        if (maxHealth != null) {
+            // Config is intentionally read here, not in createAttributes():
+            // Forge fires attribute registration before common config loading.
+            maxHealth.setBaseValue(this.getConfiguredMaxHealth());
+            this.setHealth(this.getMaxHealth());
+        }
+    }
+
+    protected double getConfiguredMaxHealth() {
+        return BrassDiverCommonConfig.maxHealth(false);
+    }
+
+    public float getHarpoonDamage() {
+        return BrassDiverCommonConfig.harpoonDamage(false);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
         return Monster.createMobAttributes()
-                // Minecraft stores health in half-hearts: 300 = 150 hearts.
-                .add(Attributes.MAX_HEALTH, 300.0D)
+                // The registered default is replaced from config in the constructor.
+                .add(Attributes.MAX_HEALTH, BrassDiverCommonConfig.DEFAULT_MAX_HEALTH)
                 .add(Attributes.MOVEMENT_SPEED, 0.275D)
                 .add(Attributes.ATTACK_DAMAGE, 32.0D)
                 .add(Attributes.FOLLOW_RANGE, 40.0D)
@@ -163,6 +183,10 @@ public class BrassDiverEntity extends Monster {
         if (!this.level.isClientSide) {
             this.tickChain();
             this.tickAttackRecovery();
+            this.tickIdleDespawn();
+            if (this.isRemoved()) {
+                return;
+            }
         }
         super.aiStep();
         if (!this.level.isClientSide) {
@@ -181,6 +205,40 @@ public class BrassDiverEntity extends Monster {
             this.burstCooldown = Math.max(0, this.burstCooldown - 1);
             this.noiseCooldown = Math.max(0, this.noiseCooldown - 1);
         }
+    }
+
+    /**
+     * Director divers must not occupy the unique-hunt slot forever. Vanilla's
+     * own distance despawn is disabled below so this explicit timer is the one
+     * authority for ordinary, non-persistent divers.
+     */
+    private void tickIdleDespawn() {
+        if (this.getTarget() != null) {
+            this.noTargetTicks = 0;
+            return;
+        }
+        // "Longer than 3600 ticks" means the first eligible tick is 3601.
+        // Keep the counter bounded after that so an entity near a player does
+        // not overflow during a long-running world.
+        this.noTargetTicks = Math.min(IDLE_DESPAWN_TICKS + 1, this.noTargetTicks + 1);
+        if (this.noTargetTicks <= IDLE_DESPAWN_TICKS) {
+            return;
+        }
+        Player nearest = this.level.getNearestPlayer(this, -1.0D);
+        // No nearby player is equivalent to an infinite nearest-player distance
+        // for this cleanup rule. discard() is silent: no death sound or drops.
+        if (nearest == null || nearest.distanceToSqr(this) > IDLE_DESPAWN_DISTANCE * IDLE_DESPAWN_DISTANCE) {
+            this.discard();
+        }
+    }
+
+    public int getNoTargetTicks() {
+        return this.noTargetTicks;
+    }
+
+    @Override
+    public boolean removeWhenFarAway(double distanceToClosestPlayer) {
+        return false;
     }
 
     /**
@@ -229,7 +287,7 @@ public class BrassDiverEntity extends Monster {
         this.noiseInvestigationTicks = 0;
         this.noiseCooldown = NOISE_COOLDOWN_TICKS;
         this.getNavigation().moveTo(noise.x, noise.y, noise.z, 1.0D);
-        this.playSound(ModSounds.NOISE.get(), 1.0F,
+        this.playSound(this.getNoiseSound(), 1.0F,
                 0.55F + this.random.nextFloat() * 0.10F);
     }
 
@@ -324,9 +382,9 @@ public class BrassDiverEntity extends Monster {
         this.chainTicks = 0;
         this.chainBlockedTicks = 0;
         this.chainCrushPending = false;
-        this.level.playSound(null, target.blockPosition(), ModSounds.HARPOON_HIT.get(),
+        this.level.playSound(null, target.blockPosition(), this.getChainHitSound(),
                 SoundSource.HOSTILE, 0.9F, 0.72F);
-        this.playSound(ModSounds.CHAIN_STRAIN.get(), 1.15F, 0.72F);
+        this.playSound(this.getChainStrainSound(), 1.15F, 0.72F);
         this.onChainAttached(target);
         return true;
     }
@@ -434,7 +492,7 @@ public class BrassDiverEntity extends Monster {
         this.chainBlockedTicks = 0;
         this.chainCrushPending = false;
         if (playSnap && !this.level.isClientSide) {
-            this.playSound(ModSounds.HARPOON_HIT.get(), 0.55F, 0.5F);
+            this.playSound(this.getChainHitSound(), 0.55F, 0.5F);
         }
         this.onChainReleased(target, playSnap);
     }
@@ -523,6 +581,34 @@ public class BrassDiverEntity extends Monster {
         super.playStepSound(pos, state);
         this.playSound(ModSounds.HEAVY_STEP.get(), 1.5F,
                 0.50F + this.random.nextFloat() * 0.10F);
+    }
+
+    protected SoundEvent getNoiseSound() {
+        return ModSounds.NOISE.get();
+    }
+
+    protected SoundEvent getChainHitSound() {
+        return ModSounds.HARPOON_HIT.get();
+    }
+
+    protected SoundEvent getChainStrainSound() {
+        return ModSounds.CHAIN_STRAIN.get();
+    }
+
+    protected SoundEvent getValveSound() {
+        return ModSounds.VALVE.get();
+    }
+
+    protected SoundEvent getCrushSound() {
+        return ModSounds.CRUSH.get();
+    }
+
+    protected SoundEvent getHarpoonSound() {
+        return ModSounds.HARPOON.get();
+    }
+
+    protected SoundEvent getBurstSound() {
+        return ModSounds.BURST.get();
     }
 
     @Override
@@ -622,7 +708,7 @@ public class BrassDiverEntity extends Monster {
 
     protected void playAttackStartSound(AttackType attack) {
         if (attack != AttackType.HARPOON) {
-            this.playSound(ModSounds.VALVE.get(), 0.8F,
+            this.playSound(this.getValveSound(), 0.8F,
                     attack == AttackType.PRESSURE_BURST ? 0.62F : 0.72F);
         }
     }
@@ -729,7 +815,7 @@ public class BrassDiverEntity extends Monster {
         }
 
         if (connected) {
-            this.playSound(ModSounds.CRUSH.get(), 1.35F, 0.72F);
+            this.playSound(this.getCrushSound(), 1.35F, 0.72F);
             this.spawnImpactParticles(this.getX() + forward.x * 1.8D,
                     this.getY() + 1.0D, this.getZ() + forward.z * 1.8D, 22);
         }
@@ -759,7 +845,7 @@ public class BrassDiverEntity extends Monster {
         hook.shoot(direction.x, direction.y, direction.z, 1.55F, 0.08F);
         if (this.level.addFreshEntity(hook)) {
             this.trackChainProjectile(hook);
-            this.playSound(ModSounds.HARPOON.get(), 1.15F, 0.78F);
+            this.playSound(this.getHarpoonSound(), 1.15F, 0.78F);
         }
     }
 
@@ -792,7 +878,7 @@ public class BrassDiverEntity extends Monster {
         }
 
         this.spawnPressureRing();
-        this.playSound(ModSounds.BURST.get(), 1.5F, 0.65F);
+        this.playSound(this.getBurstSound(), 1.5F, 0.65F);
         if (connected) {
             this.spawnImpactParticles(this.getX(), this.getY() + 1.0D, this.getZ(), 36);
         }

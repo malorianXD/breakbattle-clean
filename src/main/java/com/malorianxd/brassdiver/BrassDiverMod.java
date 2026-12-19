@@ -6,7 +6,9 @@ import com.malorianxd.brassdiver.registry.ModSounds;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
 @Mod(BrassDiverMod.MOD_ID)
@@ -20,6 +22,8 @@ public final class BrassDiverMod {
     };
 
     public BrassDiverMod() {
+        ModLoadingContext.get().registerConfig(
+                ModConfig.Type.COMMON, BrassDiverCommonConfig.SPEC, "brassdiver-common.toml");
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         ModEntities.ENTITIES.register(modBus);
         ModItems.ITEMS.register(modBus);

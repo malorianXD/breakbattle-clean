@@ -24,6 +24,11 @@ public final class ModSounds {
     public static final RegistryObject<SoundEvent> HARPOON_HIT = register("brass_diver.harpoon_hit");
     public static final RegistryObject<SoundEvent> CHAIN_STRAIN = register("brass_diver.chain_strain");
     public static final RegistryObject<SoundEvent> VALVE = register("brass_diver.valve");
+    public static final RegistryObject<SoundEvent> CORRUPTED_AMBIENT = register("corrupted_ambient");
+    public static final RegistryObject<SoundEvent> CORRUPTED_STEP = register("corrupted_step");
+    public static final RegistryObject<SoundEvent> CORRUPTED_HURT = register("corrupted_hurt");
+    public static final RegistryObject<SoundEvent> CORRUPTED_DEATH = register("corrupted_death");
+    public static final RegistryObject<SoundEvent> CORRUPTED_SLAM = register("corrupted_slam");
 
     private static RegistryObject<SoundEvent> register(String name) {
         return SOUNDS.register(name, () -> new SoundEvent(

@@ -125,7 +125,7 @@ public class HarpoonEntity extends Projectile {
         // weakened target can therefore be killed; no health floor or execution
         // safeguard is applied before the vanilla damage calculation.
         target.hurt(DamageSource.indirectMobAttack(this, diver).setProjectile(),
-                BrassDiverEntity.CHAIN_DAMAGE);
+                diver.getHarpoonDamage());
         diver.clearChainProjectile(this);
         diver.attachChain(target);
         this.discard();

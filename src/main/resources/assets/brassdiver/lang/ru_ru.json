@@ -17,5 +17,10 @@
   "subtitles.brassdiver.brass_diver.attack_burst": "Глухо вырывается волна давления",
   "subtitles.brassdiver.brass_diver.harpoon_hit": "Крюк цепи фиксируется",
   "subtitles.brassdiver.brass_diver.chain_strain": "Натянутая цепь низко стонет",
-  "subtitles.brassdiver.brass_diver.valve": "Глухо поворачивается клапан"
+  "subtitles.brassdiver.brass_diver.valve": "Глухо поворачивается клапан",
+  "subtitles.brassdiver.corrupted_ambient": "Сломанное Копьё хрипит и травит давление",
+  "subtitles.brassdiver.corrupted_step": "Скрежет сломанного металла и волочение",
+  "subtitles.brassdiver.corrupted_hurt": "Треснувшая латунь звенит, вырываясь давлением",
+  "subtitles.brassdiver.corrupted_death": "Сломанное Копьё разгерметизируется с электрическим треском",
+  "subtitles.brassdiver.corrupted_slam": "Гулкий удар выбрасывает пар и электрический разряд"
 }

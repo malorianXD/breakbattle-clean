@@ -1,5 +1,6 @@
 package com.malorianxd.brassdiver.entity;
 
+import com.malorianxd.brassdiver.BrassDiverCommonConfig;
 import com.malorianxd.brassdiver.registry.ModSounds;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
@@ -8,7 +9,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
@@ -74,6 +75,83 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
     }
 
     @Override
+    protected double getConfiguredMaxHealth() {
+        return BrassDiverCommonConfig.maxHealth(true);
+    }
+
+    @Override
+    public float getHarpoonDamage() {
+        return BrassDiverCommonConfig.harpoonDamage(true);
+    }
+
+    @Override
+    protected SoundEvent getNoiseSound() {
+        return ModSounds.CORRUPTED_AMBIENT.get();
+    }
+
+    @Override
+    protected SoundEvent getChainHitSound() {
+        return ModSounds.CORRUPTED_SLAM.get();
+    }
+
+    @Override
+    protected SoundEvent getChainStrainSound() {
+        return ModSounds.CORRUPTED_AMBIENT.get();
+    }
+
+    @Override
+    protected SoundEvent getValveSound() {
+        return ModSounds.CORRUPTED_AMBIENT.get();
+    }
+
+    @Override
+    protected SoundEvent getCrushSound() {
+        return ModSounds.CORRUPTED_SLAM.get();
+    }
+
+    @Override
+    protected SoundEvent getHarpoonSound() {
+        return ModSounds.CORRUPTED_SLAM.get();
+    }
+
+    @Override
+    protected SoundEvent getBurstSound() {
+        return ModSounds.CORRUPTED_SLAM.get();
+    }
+
+    @Override
+    protected SoundEvent getAmbientSound() {
+        return this.getTarget() == null ? ModSounds.CORRUPTED_AMBIENT.get() : null;
+    }
+
+    @Override
+    public int getAmbientSoundInterval() {
+        return this.getTarget() == null ? 70 + this.random.nextInt(51) : 1200;
+    }
+
+    @Override
+    protected SoundEvent getHurtSound(DamageSource source) {
+        return ModSounds.CORRUPTED_HURT.get();
+    }
+
+    @Override
+    protected SoundEvent getDeathSound() {
+        return ModSounds.CORRUPTED_DEATH.get();
+    }
+
+    @Override
+    public float getVoicePitch() {
+        return 0.45F + this.random.nextFloat() * 0.10F;
+    }
+
+    @Override
+    protected void playStepSound(BlockPos pos, BlockState state) {
+        // Do not call the base implementation: it would add the ordinary
+        // diver's material step and HEAVY_STEP layer to this corrupted profile.
+        this.playSound(ModSounds.CORRUPTED_STEP.get(), 1.5F, 0.48F);
+    }
+
+    @Override
     protected void defineSynchedData() {
         super.defineSynchedData();
         this.entityData.define(DATA_SLAM_PHASE, SlamPhase.NONE.id);
@@ -122,13 +200,16 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
 
     @Override
     protected void playAttackStartSound(AttackType attack) {
-        if (attack == AttackType.OVERPRESSURE_SLAM) {
-            // A high, strained valve hiss is the windup cue; the discharge and
-            // impact have their own lower, louder sounds.
-            this.playSound(ModSounds.VALVE.get(), 1.15F, 1.65F);
+        if (attack == AttackType.HARPOON) {
             return;
         }
-        super.playAttackStartSound(attack);
+        if (attack == AttackType.OVERPRESSURE_SLAM) {
+            // A strained pressure leak is the windup cue; the impact uses the
+            // dedicated corrupted slam event below.
+            this.playSound(ModSounds.CORRUPTED_AMBIENT.get(), 0.85F, 1.35F);
+            return;
+        }
+        this.playSound(ModSounds.CORRUPTED_SLAM.get(), 0.65F, 0.72F);
     }
 
     @Override
@@ -227,8 +308,8 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
                     target.getX(), target.getY() + target.getBbHeight() * 0.55D, target.getZ(),
                     22, 0.35D, 0.45D, 0.35D, 0.12D);
         }
-        this.level.playSound(null, target.blockPosition(), SoundEvents.LIGHTNING_BOLT_IMPACT,
-                SoundSource.HOSTILE, 0.85F, 1.35F);
+        this.level.playSound(null, target.blockPosition(), ModSounds.CORRUPTED_SLAM.get(),
+                SoundSource.HOSTILE, 0.85F, 1.10F);
     }
 
     private void beginSlamDash(LivingEntity target) {
@@ -237,7 +318,7 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
         this.setSlamTick(0);
         this.setSlamPhase(SlamPhase.DASH);
         this.getNavigation().stop();
-        this.playSound(ModSounds.HARPOON.get(), 1.0F, 0.48F);
+        this.playSound(ModSounds.CORRUPTED_SLAM.get(), 0.70F, 0.80F);
     }
 
     private void tickOverpressureSlam() {
@@ -257,7 +338,7 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
         if (phase == SlamPhase.WINDUP) {
             int windupTick = this.getAttackTick();
             if (windupTick > 0 && windupTick % 4 == 0 && windupTick < SLAM_WINDUP_TICKS) {
-                this.playSound(ModSounds.VALVE.get(), 0.55F, 1.85F);
+                this.playSound(ModSounds.CORRUPTED_AMBIENT.get(), 0.45F, 1.50F);
                 this.spawnWindupFlash();
             }
             return;
@@ -322,9 +403,7 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
             }
         }
         this.spawnSlamParticles();
-        this.level.playSound(null, this.blockPosition(), SoundEvents.LIGHTNING_BOLT_IMPACT,
-                SoundSource.HOSTILE, 1.35F, 0.58F);
-        this.playSound(ModSounds.BURST.get(), 1.4F, 0.48F);
+        this.playSound(ModSounds.CORRUPTED_SLAM.get(), 1.5F, 0.55F);
     }
 
     private void spawnWindupFlash() {
