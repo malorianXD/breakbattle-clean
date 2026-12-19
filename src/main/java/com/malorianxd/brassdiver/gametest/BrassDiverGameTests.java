@@ -19,6 +19,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
@@ -180,6 +181,127 @@ public final class BrassDiverGameTests {
         helper.runAtTickTime(BrassDiverEntity.CHAIN_DURATION_TICKS + 5, () -> {
             if (!check(helper, !diver.isChaining(), "The chain did not time out", diver)
                     || !check(helper, target.isAlive(), "The timeout killed its target", target)) {
+                return;
+            }
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void chainFirstPullLiftsTarget(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 9));
+        if (!check(helper, diver.attachChain(target), "Could not attach the impulse test chain", diver)) {
+            return;
+        }
+        try {
+            invoke(diver, "tickChain");
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not tick the impulse chain: " + exception, diver);
+            return;
+        }
+        if (!check(helper, target.getDeltaMovement().y >= 0.08D,
+                "The first pull did not add the upward impulse", target)
+                || !check(helper, target.hurtMarked, "The pull did not mark the target for motion sync", target)) {
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void chainBreaksBeyondTwentyTwoBlocks(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 9));
+        if (!check(helper, diver.attachChain(target), "Could not attach the distance test chain", diver)) {
+            return;
+        }
+        target.setPos(diver.getX(), diver.getY(), diver.getZ() + BrassDiverEntity.CHAIN_BREAK_DISTANCE + 1.0D);
+        try {
+            invoke(diver, "tickChain");
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not tick the distance chain: " + exception, diver);
+            return;
+        }
+        if (!check(helper, !diver.isChaining(), "The chain did not break beyond 22 blocks", diver)) {
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void chainBreaksOnPlayerMelee(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 9));
+        if (!check(helper, diver.attachChain(target), "Could not attach the melee test chain", diver)) {
+            return;
+        }
+        Player player = helper.makeMockPlayer();
+        if (!check(helper, diver.hurt(DamageSource.playerAttack(player), 1.0F),
+                "The test player melee hit did not land", diver)
+                || !check(helper, !diver.isChaining(), "Player melee did not break the chain", diver)) {
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void chainWaitsTenTicksForLostLineOfSight(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 9));
+        if (!check(helper, diver.attachChain(target), "Could not attach the LOS test chain", diver)) {
+            return;
+        }
+        for (int x = 16; x <= 18; x++) {
+            for (int y = 2; y <= 6; y++) {
+                helper.setBlock(new BlockPos(x, y, 13), Blocks.STONE);
+            }
+        }
+        try {
+            for (int i = 0; i < 10; i++) {
+                invoke(diver, "tickChain");
+                if (!check(helper, diver.isChaining(),
+                        "The chain broke before the LOS grace period elapsed at tick " + i, diver)) {
+                    return;
+                }
+            }
+            invoke(diver, "tickChain");
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not tick the LOS chain: " + exception, diver);
+            return;
+        }
+        if (!check(helper, !diver.isChaining(), "The chain ignored sustained solid-block occlusion", diver)) {
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void chainReleaseStartsCrush(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawn(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 14));
+        try {
+            setInt(diver, "globalCooldown", 10000);
+            setInt(diver, "crushCooldown", 10000);
+            setInt(diver, "harpoonCooldown", 10000);
+            setInt(diver, "burstCooldown", 10000);
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not configure the forced CRUSH test: " + exception, diver);
+            return;
+        }
+        diver.setTarget(target);
+        if (!check(helper, diver.attachChain(target), "Could not attach the CRUSH release chain", diver)) {
+            return;
+        }
+        target.setPos(diver.getX(), diver.getY(), diver.getZ() + 2.7D);
+        try {
+            invoke(diver, "tickChain");
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not release the CRUSH chain: " + exception, diver);
+            return;
+        }
+        helper.runAtTickTime(2, () -> {
+            if (!check(helper, diver.getAttackType() == BrassDiverEntity.AttackType.CRUSH,
+                    "Release at 2.8 blocks did not immediately start CRUSH", diver)) {
                 return;
             }
             helper.succeed();

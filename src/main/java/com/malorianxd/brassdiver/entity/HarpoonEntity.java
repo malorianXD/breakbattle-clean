@@ -114,8 +114,9 @@ public class HarpoonEntity extends Projectile {
         BrassDiverEntity diver = (BrassDiverEntity) this.getOwner();
         LivingEntity target = (LivingEntity) entity;
 
-        // Damage is capped below the target's current health, so the hook can
-        // never execute even an already weakened target. Armor still applies.
+        // Seven base physical damage goes through the normal hurt/armor path.
+        // The health floor only preserves the earlier no-execution safeguard
+        // for an already weakened target; it does not bypass armor or resistances.
         float damage = Math.min(BrassDiverEntity.CHAIN_DAMAGE,
                 Math.max(0.0F, target.getHealth() - 1.0F));
         if (damage > 0.0F) {

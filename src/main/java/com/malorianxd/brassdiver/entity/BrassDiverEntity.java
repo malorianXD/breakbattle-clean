@@ -51,10 +51,12 @@ import java.util.List;
  */
 public class BrassDiverEntity extends Monster {
     public static final double STEP_DISTANCE = 1.65D;
-    public static final float CHAIN_DAMAGE = 2.0F;
+    public static final float CHAIN_DAMAGE = 7.0F;
     public static final int CHAIN_DURATION_TICKS = 60;
-    public static final double CHAIN_BREAK_DISTANCE = 20.0D;
-    private static final double CHAIN_RELEASE_DISTANCE = 2.35D;
+    public static final double CHAIN_BREAK_DISTANCE = 22.0D;
+    public static final double CHAIN_RELEASE_DISTANCE = 2.8D;
+    private static final int CHAIN_LOS_GRACE_TICKS = 10;
+    private static final double CHAIN_FIRST_LIFT = 0.10D;
     private static final int NO_CHAIN_ID = -1;
 
     private static final EntityDataAccessor<Integer> DATA_ATTACK_ID =
@@ -71,6 +73,8 @@ public class BrassDiverEntity extends Monster {
     private int harpoonCooldown = 35;
     private int burstCooldown = 90;
     private int chainTicks;
+    private int chainBlockedTicks;
+    private boolean chainCrushPending;
 
     // Both sides measure actual horizontal movement. The model interpolates
     // these values, while the server uses the same distance for footfalls.
@@ -242,6 +246,8 @@ public class BrassDiverEntity extends Monster {
         this.entityData.set(DATA_CHAIN_PROJECTILE_ID, NO_CHAIN_ID);
         this.entityData.set(DATA_CHAIN_TARGET_ID, target.getId());
         this.chainTicks = 0;
+        this.chainBlockedTicks = 0;
+        this.chainCrushPending = false;
         this.level.playSound(null, target.blockPosition(), ModSounds.HARPOON_HIT.get(),
                 SoundSource.HOSTILE, 0.9F, 0.72F);
         this.playSound(ModSounds.CHAIN_STRAIN.get(), 1.15F, 0.72F);
@@ -260,38 +266,48 @@ public class BrassDiverEntity extends Monster {
         LivingEntity target = this.getChainTarget();
         this.chainTicks++;
         if (target == null || !this.isAlive() || !target.isAlive()
-                || this.chainTicks > CHAIN_DURATION_TICKS
-                || this.distanceTo(target) > CHAIN_BREAK_DISTANCE
-                || !this.hasLineOfSight(target)) {
+                || this.chainTicks >= CHAIN_DURATION_TICKS
+                || this.distanceTo(target) > CHAIN_BREAK_DISTANCE) {
             this.releaseChain(true);
             return;
         }
 
-        Vec3 anchor = new Vec3(this.getX(), this.getY() + 2.45D, this.getZ());
+        // Brief occlusion is tolerated so a corner or a closing door does not
+        // instantly cancel the pull. Sustained solid-block occlusion breaks it.
+        if (this.hasLineOfSight(target)) {
+            this.chainBlockedTicks = 0;
+        } else {
+            this.chainBlockedTicks++;
+        }
+        if (this.chainBlockedTicks > CHAIN_LOS_GRACE_TICKS) {
+            this.releaseChain(true);
+            return;
+        }
+
+        Vec3 anchor = this.getChainAnchorPosition();
         Vec3 targetCenter = target.position().add(0.0D, target.getBbHeight() * 0.5D, 0.0D);
         Vec3 offset = anchor.subtract(targetCenter);
-        if (offset.horizontalDistance() <= CHAIN_RELEASE_DISTANCE && Math.abs(offset.y) < 2.5D) {
-            this.releaseChain(false);
+        boolean inReleaseRange = this.distanceTo(target) <= CHAIN_RELEASE_DISTANCE
+                || (offset.horizontalDistance() <= CHAIN_RELEASE_DISTANCE && Math.abs(offset.y) < 2.5D);
+        if (inReleaseRange || offset.length() < 1.0E-4D) {
+            this.releaseChainForCrush(target);
             return;
         }
 
         double distance = offset.length();
-        if (distance < 1.0E-4D) {
-            this.releaseChain(false);
-            return;
-        }
         Vec3 direction = offset.scale(1.0D / distance);
-        double speed = Mth.clamp(distance * 0.045D, 0.14D, 0.36D);
+        double speed = Mth.clamp(distance * 0.05D, 0.18D, 0.42D);
         Vec3 desired = new Vec3(
                 direction.x * speed,
                 Mth.clamp(direction.y * speed + 0.035D, -0.04D, 0.18D),
                 direction.z * speed
         );
         Vec3 current = target.getDeltaMovement();
-        double response = target instanceof ServerPlayer ? 0.68D : 0.48D;
+        double response = target instanceof ServerPlayer ? 0.72D : 0.58D;
+        double firstLift = this.chainTicks == 1 ? CHAIN_FIRST_LIFT : 0.0D;
         target.setDeltaMovement(
                 Mth.lerp(response, current.x, desired.x),
-                Mth.lerp(response, current.y, desired.y),
+                Mth.lerp(response, current.y, desired.y) + firstLift,
                 Mth.lerp(response, current.z, desired.z)
         );
         target.hurtMarked = true;
@@ -303,13 +319,41 @@ public class BrassDiverEntity extends Monster {
         }
     }
 
+    private void releaseChainForCrush(LivingEntity target) {
+        this.releaseChain(false);
+        // aiStep() ticks the chain before the combat goal, so this flag is
+        // consumed in the same server tick and CRUSH starts immediately.
+        this.chainCrushPending = true;
+        if (this.getTarget() != target) {
+            this.setTarget(target);
+        }
+    }
+
     private void releaseChain(boolean playSnap) {
         this.entityData.set(DATA_CHAIN_TARGET_ID, NO_CHAIN_ID);
         this.entityData.set(DATA_CHAIN_PROJECTILE_ID, NO_CHAIN_ID);
         this.chainTicks = 0;
+        this.chainBlockedTicks = 0;
+        this.chainCrushPending = false;
         if (playSnap && !this.level.isClientSide) {
             this.playSound(ModSounds.HARPOON_HIT.get(), 0.55F, 0.5F);
         }
+    }
+
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        boolean result = super.hurt(source, amount);
+        if (result && !this.level.isClientSide && this.isChaining() && isPlayerMelee(source)) {
+            // A successful player melee hit is an explicit counterplay window.
+            this.releaseChain(true);
+        }
+        return result;
+    }
+
+    private static boolean isPlayerMelee(DamageSource source) {
+        return source.getEntity() instanceof Player
+                && source.getDirectEntity() == source.getEntity()
+                && !source.isProjectile();
     }
 
     @Override
@@ -480,6 +524,14 @@ public class BrassDiverEntity extends Monster {
         }
     }
 
+    /** Approximate server-side spool anchor; the client renderer uses the exact animated bone. */
+    private Vec3 getChainAnchorPosition() {
+        Vec3 forward = this.horizontalViewVector();
+        Vec3 right = new Vec3(-forward.z, 0.0D, forward.x);
+        return this.position().add(0.0D, 1.20D, 0.0D)
+                .add(forward.scale(0.55D)).add(right.scale(0.72D));
+    }
+
     /** Fires the hook; the chain and pull are handled after a real collision. */
     private void performHarpoon(LivingEntity target) {
         if (this.isChaining()
@@ -487,8 +539,7 @@ public class BrassDiverEntity extends Monster {
                 || this.distanceTo(target) > 18.0D || !this.hasLineOfSight(target)) {
             return;
         }
-        Vec3 forward = this.horizontalViewVector();
-        Vec3 origin = new Vec3(this.getX(), this.getY() + 2.75D, this.getZ()).add(forward.scale(0.85D));
+        Vec3 origin = this.getChainAnchorPosition();
         Vec3 aim = new Vec3(target.getX(), target.getY() + target.getEyeHeight() * 0.7D, target.getZ());
         Vec3 direction = aim.subtract(origin).normalize();
 
@@ -679,6 +730,21 @@ public class BrassDiverEntity extends Monster {
 
         @Override
         public void tick() {
+            if (this.diver.chainCrushPending && !this.diver.isChaining()) {
+                LivingEntity pendingTarget = this.diver.getTarget();
+                if (pendingTarget != null && pendingTarget.isAlive()) {
+                    this.diver.chainCrushPending = false;
+                    this.attack = AttackType.CRUSH;
+                    this.attackTick = 0;
+                    this.hitDone = false;
+                    this.diver.getNavigation().stop();
+                    this.diver.getLookControl().setLookAt(pendingTarget, 35.0F, 35.0F);
+                    this.diver.beginAttack(AttackType.CRUSH);
+                    return;
+                }
+                this.diver.chainCrushPending = false;
+            }
+
             if (this.diver.isChaining()) {
                 this.diver.getNavigation().stop();
                 LivingEntity chained = this.diver.getChainTarget();

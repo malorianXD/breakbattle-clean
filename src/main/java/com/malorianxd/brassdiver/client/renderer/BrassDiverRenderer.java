@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.resources.ResourceLocation;
 
 public class BrassDiverRenderer extends MobRenderer<BrassDiverEntity, BrassDiverModel> {
@@ -16,13 +17,16 @@ public class BrassDiverRenderer extends MobRenderer<BrassDiverEntity, BrassDiver
 
     public BrassDiverRenderer(EntityRendererProvider.Context context) {
         super(context, new BrassDiverModel(context.bakeLayer(BrassDiverModel.LAYER_LOCATION)), 1.05F);
-    }
-
-    @Override
-    public void render(BrassDiverEntity entity, float entityYaw, float partialTick, PoseStack poseStack,
-                       MultiBufferSource bufferSource, int packedLight) {
-        super.render(entity, entityYaw, partialTick, poseStack, bufferSource, packedLight);
-        ChainRenderer.render(entity, partialTick, poseStack, bufferSource);
+        this.addLayer(new RenderLayer<BrassDiverEntity, BrassDiverModel>(this) {
+            @Override
+            public void render(PoseStack poseStack, MultiBufferSource bufferSource, int packedLight,
+                               BrassDiverEntity entity, float limbSwing, float limbSwingAmount,
+                               float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
+                ChainRenderer.render(entity, partialTick, poseStack, bufferSource,
+                        BrassDiverRenderer.this.getModel(),
+                        BrassDiverRenderer.this.entityRenderDispatcher.camera.getPosition(), packedLight);
+            }
+        });
     }
 
     @Override

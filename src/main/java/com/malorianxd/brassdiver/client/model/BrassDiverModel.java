@@ -4,16 +4,19 @@ import com.malorianxd.brassdiver.BrassDiverMod;
 import com.malorianxd.brassdiver.entity.BrassDiverEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Vector4f;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
+import net.minecraft.client.model.geom.builders.CubeDeformation;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Hand-built, box-modelled diving suit. All dimensions are in model pixels;
@@ -44,6 +47,7 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
     private static final int STEEL_U = 0;
     private static final int STEEL_V = 192;
     private static final float DEG_TO_RAD = (float) Math.PI / 180.0F;
+    private static final CubeDeformation OVERLAY = new CubeDeformation(0.15F);
 
     private final ModelPart root;
     private final ModelPart body;
@@ -51,8 +55,12 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
     private final ModelPart valve;
     private final ModelPart leftArm;
     private final ModelPart rightArm;
+    private final ModelPart leftElbow;
+    private final ModelPart rightElbow;
     private final ModelPart leftLeg;
     private final ModelPart rightLeg;
+    private final ModelPart leftKnee;
+    private final ModelPart rightKnee;
     private final ModelPart harpoon;
 
     public BrassDiverModel(ModelPart root) {
@@ -64,9 +72,31 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         this.valve = this.helmet.getChild("valve");
         this.leftArm = this.body.getChild("left_arm");
         this.rightArm = this.body.getChild("right_arm");
+        this.leftElbow = this.leftArm.getChild("left_elbow");
+        this.rightElbow = this.rightArm.getChild("right_elbow");
         this.leftLeg = root.getChild("left_leg");
         this.rightLeg = root.getChild("right_leg");
-        this.harpoon = this.rightArm.getChild("harpoon");
+        this.leftKnee = this.leftLeg.getChild("left_knee");
+        this.rightKnee = this.rightLeg.getChild("right_knee");
+        this.harpoon = this.rightElbow.getChild("harpoon");
+    }
+
+    /**
+     * Returns the animated spool origin in the same model-parent space as the
+     * render layer. This is deliberately computed from the actual bone chain,
+     * rather than from a hard-coded offset beside the diver's body.
+     */
+    public Vec3 getHarpoonAnchor() {
+        PoseStack anchorStack = new PoseStack();
+        this.root.translateAndRotate(anchorStack);
+        this.body.translateAndRotate(anchorStack);
+        this.rightArm.translateAndRotate(anchorStack);
+        this.rightElbow.translateAndRotate(anchorStack);
+        this.harpoon.translateAndRotate(anchorStack);
+        Vector4f point = new Vector4f(0.0F, 0.0F, 0.0F, 1.0F);
+        point.transform(anchorStack.last().pose());
+        point.perspectiveDivide();
+        return new Vec3(point.x(), point.y(), point.z());
     }
 
     public static LayerDefinition createBodyLayer() {
@@ -75,23 +105,24 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
 
         PartDefinition body = root.addOrReplaceChild("body", CubeListBuilder.create()
                 .texOffs(SUIT_U, SUIT_V).addBox(-10.0F, -20.0F, -6.0F, 20.0F, 20.0F, 12.0F)
-                .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-8.5F, -18.0F, -7.0F, 17.0F, 12.0F, 1.0F)
+                .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-8.5F, -18.0F, -7.0F, 17.0F, 12.0F, 1.0F, OVERLAY)
                 .texOffs(BRASS_U, BRASS_V).addBox(-11.0F, -22.0F, -8.0F, 22.0F, 3.0F, 16.0F)
-                .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-0.6F, -18.0F, -7.6F, 1.2F, 12.0F, 0.8F)
-                .texOffs(LEATHER_U, LEATHER_V).addBox(-11.0F, -6.0F, -7.0F, 22.0F, 4.0F, 14.0F)
-                .texOffs(BRASS_U, BRASS_V).addBox(-3.0F, -6.2F, -8.0F, 6.0F, 4.4F, 1.2F)
-                .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-1.0F, -5.2F, -8.8F, 2.0F, 2.0F, 0.8F)
-                .texOffs(LEATHER_U, LEATHER_V).addBox(7.0F, -5.0F, -8.0F, 4.0F, 6.0F, 3.0F)
-                .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-7.0F, -18.0F, 6.0F, 14.0F, 15.0F, 4.0F)
-                .texOffs(BRASS_U, BRASS_V).addBox(-6.0F, -17.0F, 10.0F, 4.0F, 13.0F, 3.0F)
-                .texOffs(BRASS_U, BRASS_V).addBox(2.0F, -17.0F, 10.0F, 4.0F, 13.0F, 3.0F),
+                .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-0.6F, -18.0F, -7.6F, 1.2F, 12.0F, 0.8F, OVERLAY)
+                .texOffs(LEATHER_U, LEATHER_V).addBox(-11.0F, -6.0F, -7.0F, 22.0F, 4.0F, 14.0F, OVERLAY)
+                .texOffs(BRASS_U, BRASS_V).addBox(-3.0F, -6.2F, -8.0F, 6.0F, 4.4F, 1.2F, OVERLAY)
+                .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-1.0F, -5.2F, -8.8F, 2.0F, 2.0F, 0.8F, OVERLAY)
+                .texOffs(LEATHER_U, LEATHER_V).addBox(7.0F, -5.0F, -8.0F, 4.0F, 6.0F, 3.0F, OVERLAY)
+                .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-7.0F, -18.0F, 6.0F, 14.0F, 15.0F, 4.0F, OVERLAY)
+                .texOffs(BRASS_U, BRASS_V).addBox(-6.0F, -17.0F, 10.0F, 4.0F, 13.0F, 3.0F, OVERLAY)
+                .texOffs(BRASS_U, BRASS_V).addBox(2.0F, -17.0F, 10.0F, 4.0F, 13.0F, 3.0F, OVERLAY),
                 PartPose.offset(0.0F, 0.0F, 0.0F));
 
         // A diagonal chest strap and its buckle are separate geometry, not a
-        // painted-on humanoid texture.
+        // painted-on humanoid texture. The deformation keeps their faces off
+        // the underlying chest and belt planes.
         body.addOrReplaceChild("chest_strap", CubeListBuilder.create()
-                        .texOffs(LEATHER_U, LEATHER_V).addBox(-1.0F, -10.0F, -0.6F, 2.0F, 20.0F, 1.2F)
-                        .texOffs(BRASS_U, BRASS_V).addBox(-1.8F, -1.0F, -1.0F, 3.6F, 3.0F, 1.8F),
+                        .texOffs(LEATHER_U, LEATHER_V).addBox(-1.0F, -10.0F, -0.6F, 2.0F, 20.0F, 1.2F, OVERLAY)
+                        .texOffs(BRASS_U, BRASS_V).addBox(-1.8F, -1.0F, -1.0F, 3.6F, 3.0F, 1.8F, OVERLAY),
                 PartPose.offsetAndRotation(0.0F, -10.0F, -7.4F, 0.0F, 0.0F, 0.52F));
 
         addHelmet(body);
@@ -162,52 +193,62 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
     }
 
     private static void addArms(PartDefinition body) {
-        body.addOrReplaceChild("left_arm", CubeListBuilder.create()
-                        .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-5.0F, -1.0F, -5.0F, 10.0F, 4.0F, 10.0F)
-                        .texOffs(SUIT_U, SUIT_V).addBox(-4.0F, 0.0F, -4.0F, 8.0F, 12.0F, 8.0F)
-                        .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-4.0F, 10.0F, -4.0F, 8.0F, 12.0F, 8.0F)
-                        .texOffs(BRASS_U, BRASS_V).addBox(-4.5F, 19.0F, -4.5F, 9.0F, 3.0F, 9.0F)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-3.5F, 22.0F, -3.5F, 7.0F, 4.0F, 7.0F),
-                PartPose.offset(13.0F, -17.0F, 0.0F));
+        addArm(body, "left_arm", "left_elbow", 13.0F, false);
+        addArm(body, "right_arm", "right_elbow", -13.0F, true);
+    }
 
-        PartDefinition rightArm = body.addOrReplaceChild("right_arm", CubeListBuilder.create()
-                        .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-5.0F, -1.0F, -5.0F, 10.0F, 4.0F, 10.0F)
-                        .texOffs(SUIT_U, SUIT_V).addBox(-4.0F, 0.0F, -4.0F, 8.0F, 12.0F, 8.0F)
-                        .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-4.0F, 10.0F, -4.0F, 8.0F, 12.0F, 8.0F)
-                        .texOffs(BRASS_U, BRASS_V).addBox(-4.5F, 19.0F, -4.5F, 9.0F, 3.0F, 9.0F)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-3.5F, 22.0F, -3.5F, 7.0F, 4.0F, 7.0F),
-                PartPose.offset(-13.0F, -17.0F, 0.0F));
+    private static void addArm(PartDefinition body, String armName, String elbowName,
+                               float x, boolean withSpool) {
+        PartDefinition arm = body.addOrReplaceChild(armName, CubeListBuilder.create()
+                        .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-5.0F, -1.0F, -5.0F, 10.0F, 4.0F, 10.0F, OVERLAY)
+                        .texOffs(SUIT_U, SUIT_V).addBox(-4.0F, 0.0F, -4.0F, 8.0F, 11.0F, 8.0F)
+                        .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-4.1F, 9.8F, -4.1F, 8.2F, 1.2F, 8.2F, OVERLAY),
+                PartPose.offset(x, -17.0F, 0.0F));
 
-        // A compact chain spool replaces the old three-block spear. The
-        // projectile and the rendered links supply everything beyond the arm.
-        rightArm.addOrReplaceChild("harpoon", CubeListBuilder.create()
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-4.5F, -5.0F, -4.5F, 9.0F, 11.0F, 9.0F)
-                        .texOffs(STEEL_U, STEEL_V).addBox(-5.0F, -3.0F, -5.0F, 10.0F, 2.0F, 10.0F)
-                        .texOffs(STEEL_U, STEEL_V).addBox(-5.0F, 3.0F, -5.0F, 10.0F, 2.0F, 10.0F)
-                        .texOffs(BRASS_U, BRASS_V).addBox(-3.0F, -6.0F, -3.0F, 6.0F, 2.0F, 6.0F)
-                        .texOffs(LEATHER_U, LEATHER_V).addBox(-2.0F, -2.0F, -6.0F, 4.0F, 7.0F, 2.0F)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-2.5F, 6.0F, -2.5F, 5.0F, 4.0F, 5.0F),
-                PartPose.offset(0.0F, 18.0F, -5.0F));
+        // The elbow starts at y=11. Cuffs, hands and the spool now inherit
+        // this joint instead of being rigidly attached to the shoulder.
+        PartDefinition elbow = arm.addOrReplaceChild(elbowName, CubeListBuilder.create()
+                        .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-4.0F, 0.0F, -4.0F, 8.0F, 11.0F, 8.0F)
+                        .texOffs(SUIT_U, SUIT_V).addBox(-4.1F, 1.0F, -4.1F, 8.2F, 6.5F, 8.2F, OVERLAY)
+                        .texOffs(BRASS_U, BRASS_V).addBox(-4.5F, 8.0F, -4.5F, 9.0F, 3.0F, 9.0F, OVERLAY)
+                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-3.5F, 11.0F, -3.5F, 7.0F, 4.0F, 7.0F, OVERLAY),
+                PartPose.offset(0.0F, 11.0F, 0.0F));
+
+        if (withSpool) {
+            // Old arm-space y=18 becomes elbow-space y=7 after the split.
+            elbow.addOrReplaceChild("harpoon", CubeListBuilder.create()
+                            .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-4.5F, -5.0F, -4.5F, 9.0F, 11.0F, 9.0F, OVERLAY)
+                            .texOffs(STEEL_U, STEEL_V).addBox(-5.0F, -3.0F, -5.0F, 10.0F, 2.0F, 10.0F, OVERLAY)
+                            .texOffs(STEEL_U, STEEL_V).addBox(-5.0F, 3.0F, -5.0F, 10.0F, 2.0F, 10.0F, OVERLAY)
+                            .texOffs(BRASS_U, BRASS_V).addBox(-3.0F, -6.0F, -3.0F, 6.0F, 2.0F, 6.0F, OVERLAY)
+                            .texOffs(LEATHER_U, LEATHER_V).addBox(-2.0F, -2.0F, -6.0F, 4.0F, 7.0F, 2.0F, OVERLAY)
+                            .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-2.5F, 6.0F, -2.5F, 5.0F, 4.0F, 5.0F, OVERLAY),
+                    PartPose.offset(0.0F, 7.0F, -5.0F));
+        }
     }
 
     private static void addLegs(PartDefinition root) {
-        root.addOrReplaceChild("left_leg", CubeListBuilder.create()
-                        .texOffs(SUIT_U, SUIT_V).addBox(-4.5F, 0.0F, -5.0F, 9.0F, 24.0F, 10.0F)
-                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.0F, 9.0F, -6.0F, 8.0F, 7.0F, 1.2F)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.0F, 18.0F, -6.0F, 10.0F, 6.0F, 12.0F)
-                        .texOffs(BRASS_U, BRASS_V).addBox(-5.0F, 20.0F, -9.0F, 10.0F, 3.0F, 4.0F)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.0F, 23.0F, -9.0F, 10.0F, 1.0F, 13.0F)
-                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.8F, 4.0F, -5.5F, 9.6F, 1.5F, 11.0F),
-                PartPose.offset(5.5F, 0.0F, 0.0F));
+        addLeg(root, "left_leg", "left_knee", 5.5F);
+        addLeg(root, "right_leg", "right_knee", -5.5F);
+    }
 
-        root.addOrReplaceChild("right_leg", CubeListBuilder.create()
-                        .texOffs(SUIT_U, SUIT_V).addBox(-4.5F, 0.0F, -5.0F, 9.0F, 24.0F, 10.0F)
-                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.0F, 9.0F, -6.0F, 8.0F, 7.0F, 1.2F)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.0F, 18.0F, -6.0F, 10.0F, 6.0F, 12.0F)
-                        .texOffs(BRASS_U, BRASS_V).addBox(-5.0F, 20.0F, -9.0F, 10.0F, 3.0F, 4.0F)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.0F, 23.0F, -9.0F, 10.0F, 1.0F, 13.0F)
-                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.8F, 4.0F, -5.5F, 9.6F, 1.5F, 11.0F),
-                PartPose.offset(-5.5F, 0.0F, 0.0F));
+    private static void addLeg(PartDefinition root, String legName, String kneeName, float x) {
+        PartDefinition leg = root.addOrReplaceChild(legName, CubeListBuilder.create()
+                        .texOffs(SUIT_U, SUIT_V).addBox(-4.5F, 0.0F, -5.0F, 9.0F, 12.0F, 10.0F)
+                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.8F, 4.0F, -5.5F, 9.6F, 1.5F, 11.0F, OVERLAY)
+                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.0F, 9.0F, -6.0F, 8.0F, 3.0F, 1.2F, OVERLAY)
+                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.1F, 10.5F, -6.1F, 10.2F, 1.7F, 12.2F, OVERLAY),
+                PartPose.offset(x, 0.0F, 0.0F));
+
+        // The knee starts at y=12. The old lower-leg boxes are shifted by
+        // -12, preserving the original boot silhouette and overall height.
+        leg.addOrReplaceChild(kneeName, CubeListBuilder.create()
+                        .texOffs(SUIT_U, SUIT_V).addBox(-4.5F, 0.0F, -5.0F, 9.0F, 12.0F, 10.0F)
+                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.0F, 0.0F, -6.0F, 8.0F, 4.0F, 1.2F, OVERLAY)
+                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.0F, 6.0F, -6.0F, 10.0F, 6.0F, 12.0F, OVERLAY)
+                        .texOffs(BRASS_U, BRASS_V).addBox(-5.0F, 8.0F, -9.0F, 10.0F, 3.0F, 4.0F, OVERLAY)
+                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.0F, 11.0F, -9.0F, 10.0F, 1.0F, 13.0F, OVERLAY),
+                PartPose.offset(0.0F, 12.0F, 0.0F));
     }
 
     @Override
@@ -232,10 +273,16 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
 
         this.leftLeg.xRot = stride * 0.58F * walk;
         this.rightLeg.xRot = -stride * 0.58F * walk;
+        // A permanent small bend keeps the giant from reading as a column;
+        // the lifting leg gets an additional bend during each stride.
+        this.leftKnee.xRot = 0.2F + Math.max(0.0F, -stride) * 0.62F * walk;
+        this.rightKnee.xRot = 0.2F + Math.max(0.0F, stride) * 0.62F * walk;
         this.leftArm.xRot = -stride * 0.32F * walk + idle * 0.025F;
         this.rightArm.xRot = stride * 0.32F * walk - idle * 0.025F;
         this.leftArm.zRot = -0.08F;
         this.rightArm.zRot = 0.08F;
+        this.leftElbow.xRot = -0.3F + Math.max(0.0F, stride) * 0.10F * walk;
+        this.rightElbow.xRot = -0.3F + Math.max(0.0F, -stride) * 0.10F * walk;
 
         if (attack == BrassDiverEntity.AttackType.CRUSH) {
             animateCrush(attackProgress, ageInTicks);
@@ -247,34 +294,52 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
     }
 
     private void animateCrush(float t, float ageInTicks) {
-        float windup = smooth(0.0F, 0.25F, t) * (1.0F - smooth(0.25F, 0.43F, t));
-        float clamp = smooth(0.27F, 0.48F, t) * (1.0F - smooth(0.68F, 0.96F, t));
-        this.leftArm.xRot = lerp(this.leftArm.xRot, -0.42F, windup);
-        this.rightArm.xRot = lerp(this.rightArm.xRot, -0.42F, windup);
+        // Slow, readable windup followed by a linear 2.5-tick impact. The
+        // impact itself deliberately does not use a smooth S-curve.
+        float windup = smooth(0.0F, 0.30F, t) * (1.0F - linear(0.34F, 0.40F, t));
+        float impact = linear(0.38F, 0.38F + 2.5F / 36.0F, t);
+        float recover = smooth(0.64F, 0.96F, t);
+        float strike = impact * (1.0F - recover);
+        float recoil = smooth(0.46F, 0.54F, t) * (1.0F - smooth(0.54F, 0.88F, t));
+        this.leftArm.xRot = lerp(this.leftArm.xRot, -0.55F, windup);
+        this.rightArm.xRot = lerp(this.rightArm.xRot, -0.55F, windup);
         this.leftArm.zRot = lerp(this.leftArm.zRot, -0.72F, windup);
         this.rightArm.zRot = lerp(this.rightArm.zRot, 0.72F, windup);
-        this.leftArm.xRot = lerp(this.leftArm.xRot, -1.22F, clamp);
-        this.rightArm.xRot = lerp(this.rightArm.xRot, -1.22F, clamp);
-        this.leftArm.zRot = lerp(this.leftArm.zRot, 0.38F, clamp);
-        this.rightArm.zRot = lerp(this.rightArm.zRot, -0.38F, clamp);
-        this.body.xRot += 0.17F * clamp;
-        this.helmet.xRot += 0.13F * clamp;
-        this.helmet.zRot = Mth.sin(ageInTicks * 1.7F) * 0.055F * clamp;
-        this.root.y += 0.65F * clamp;
+        this.leftArm.xRot = lerp(this.leftArm.xRot, -1.48F, strike);
+        this.rightArm.xRot = lerp(this.rightArm.xRot, -1.48F, strike);
+        this.leftArm.zRot = lerp(this.leftArm.zRot, 0.30F, strike);
+        this.rightArm.zRot = lerp(this.rightArm.zRot, -0.30F, strike);
+        this.leftElbow.xRot = lerp(this.leftElbow.xRot, -0.95F, strike);
+        this.rightElbow.xRot = lerp(this.rightElbow.xRot, -0.95F, strike);
+        this.body.xRot += 0.38F * strike - 0.14F * recoil;
+        // Model Y points down, so positive root.y is the impact crouch.
+        this.root.y += 0.85F * strike - 0.22F * recoil;
+        this.helmet.xRot += 0.16F * strike;
+        float shake = impact * (1.0F - smooth(0.44F, 0.60F, t));
+        this.helmet.zRot += Mth.sin(ageInTicks * 2.7F) * 0.085F * shake;
+        this.body.zRot += Mth.sin(ageInTicks * 2.1F) * 0.04F * shake;
     }
 
     private void animateHarpoon(float t) {
-        float draw = smooth(0.0F, 0.3F, t) * (1.0F - smooth(0.3F, 0.47F, t));
-        float thrust = smooth(0.32F, 0.5F, t) * (1.0F - smooth(0.68F, 0.96F, t));
-        this.rightArm.xRot = lerp(this.rightArm.xRot, 0.62F, draw);
-        this.rightArm.zRot = lerp(this.rightArm.zRot, -0.28F, draw);
-        this.rightArm.xRot = lerp(this.rightArm.xRot, -1.52F, thrust);
+        float draw = smooth(0.0F, 0.32F, t) * (1.0F - linear(0.36F, 0.42F, t));
+        // Three ticks at the 44-tick HARPOON duration: a sharp thrust after
+        // the draw, followed by a separate weighted recoil.
+        float impact = linear(0.40F, 0.40F + 3.0F / 44.0F, t);
+        float recover = smooth(0.68F, 0.96F, t);
+        float thrust = impact * (1.0F - recover);
+        float recoil = smooth(0.50F, 0.58F, t) * (1.0F - smooth(0.58F, 0.90F, t));
+        this.rightArm.xRot = lerp(this.rightArm.xRot, 0.65F, draw);
+        this.rightArm.zRot = lerp(this.rightArm.zRot, -0.32F, draw);
+        this.rightArm.xRot = lerp(this.rightArm.xRot, -1.65F, thrust);
         this.rightArm.zRot = lerp(this.rightArm.zRot, -0.12F, thrust);
+        this.rightElbow.xRot = lerp(this.rightElbow.xRot, -0.08F, thrust);
         this.leftArm.xRot = lerp(this.leftArm.xRot, -0.92F, thrust);
         this.leftArm.zRot = lerp(this.leftArm.zRot, 0.3F, thrust);
-        this.harpoon.xRot = -0.18F * draw + 0.12F * thrust;
-        this.body.xRot += -0.13F * draw + 0.2F * thrust;
-        this.helmet.xRot += 0.08F * thrust;
+        this.leftElbow.xRot = lerp(this.leftElbow.xRot, -0.75F, thrust);
+        this.harpoon.xRot = -0.25F * draw + 0.32F * thrust;
+        this.body.xRot += -0.16F * draw + 0.34F * thrust - 0.12F * recoil;
+        this.root.y += 0.55F * thrust - 0.18F * recoil;
+        this.helmet.xRot += 0.12F * thrust;
     }
 
     private void animatePressureBurst(float t, float ageInTicks) {
@@ -286,6 +351,8 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         this.rightArm.xRot = lerp(this.rightArm.xRot, -0.35F, charge);
         this.leftArm.zRot = lerp(this.leftArm.zRot, -1.08F, charge);
         this.rightArm.zRot = lerp(this.rightArm.zRot, 1.08F, charge);
+        this.leftElbow.xRot = lerp(this.leftElbow.xRot, -0.55F, charge);
+        this.rightElbow.xRot = lerp(this.rightElbow.xRot, -0.55F, charge);
         this.helmet.xRot += -0.2F * charge;
         this.valve.yRot = ageInTicks * (0.08F + vent * 1.8F);
         this.valve.xRot = -0.38F * vent;
@@ -314,12 +381,24 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         this.rightArm.xRot = 0.0F;
         this.rightArm.yRot = 0.0F;
         this.rightArm.zRot = 0.0F;
+        this.leftElbow.xRot = 0.0F;
+        this.leftElbow.yRot = 0.0F;
+        this.leftElbow.zRot = 0.0F;
+        this.rightElbow.xRot = 0.0F;
+        this.rightElbow.yRot = 0.0F;
+        this.rightElbow.zRot = 0.0F;
         this.leftLeg.xRot = 0.0F;
         this.leftLeg.yRot = 0.0F;
         this.leftLeg.zRot = 0.0F;
         this.rightLeg.xRot = 0.0F;
         this.rightLeg.yRot = 0.0F;
         this.rightLeg.zRot = 0.0F;
+        this.leftKnee.xRot = 0.0F;
+        this.leftKnee.yRot = 0.0F;
+        this.leftKnee.zRot = 0.0F;
+        this.rightKnee.xRot = 0.0F;
+        this.rightKnee.yRot = 0.0F;
+        this.rightKnee.zRot = 0.0F;
         this.harpoon.xRot = 0.0F;
         this.harpoon.yRot = 0.0F;
         this.harpoon.zRot = 0.0F;
@@ -328,6 +407,10 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
     private static float smooth(float start, float end, float value) {
         float x = Mth.clamp((value - start) / (end - start), 0.0F, 1.0F);
         return x * x * (3.0F - 2.0F * x);
+    }
+
+    private static float linear(float start, float end, float value) {
+        return Mth.clamp((value - start) / (end - start), 0.0F, 1.0F);
     }
 
     private static float lerp(float from, float to, float amount) {
