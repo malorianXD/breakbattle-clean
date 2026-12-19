@@ -35,6 +35,12 @@ jobs:
           jar tf "$jar_file" | grep -E 'META-INF/mods.toml|assets/brassdiver/(textures/entity/brass_diver.png|textures/entity/brass_diver_eyes.png|sounds.json)|com/malorianxd/brassdiver/(BrassDiverMod.class|spawner/BrassDiverDirectorSpawner.class|client/renderer/BrassDiverEyesLayer.class)'
           jar tf "$jar_file" | grep -E 'assets/brassdiver/(textures/entity/broken_spear.png|textures/entity/broken_spear_eyes.png|models/item/broken_spear_spawn_egg.json|models/item/broken_spool.json)|data/brassdiver/loot_tables/entities/broken_spear.json|com/malorianxd/brassdiver/(entity/CorruptedBrassDiverEntity.class|client/renderer/CorruptedBrassDiverRenderer.class)'
           jar tf "$jar_file" | grep -E 'assets/brassdiver/(models/item/harpoon_gun.json|textures/item/harpoon_gun_atlas.png|textures/item/broken_spool.png)|data/brassdiver/recipes/harpoon_gun.json|com/malorianxd/brassdiver/(item/HarpoonGunItem.class|entity/PlayerHarpoonEntity.class|client/renderer/PlayerHarpoonRenderer.class)'
+          jar tf "$jar_file" | grep -E 'brassdiver.(mixins.json|refmap.json)|com/malorianxd/brassdiver/client/mixin/HumanoidModelMixin.class'
+          unzip -p "$jar_file" META-INF/MANIFEST.MF | grep -F 'MixinConfigs: brassdiver.mixins.json'
+          if grep -RInE 'HumanoidModel\.ArmPose\.create|ArmPose\.create' src/main/java; then
+            echo 'Extensible ArmPose creation must remain removed.'
+            exit 1
+          fi
           if jar tf "$jar_file" | grep -q 'broken_spear_halo'; then
             echo 'The removed Broken Spear light-cone texture must not be packaged.'
             exit 1

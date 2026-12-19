@@ -1,5 +1,6 @@
 package com.malorianxd.brassdiver.client;
 
+import com.malorianxd.brassdiver.item.HarpoonGunItem;
 import com.mojang.math.Quaternion;
 import com.mojang.math.Vector3f;
 import net.minecraft.client.CameraType;
@@ -8,17 +9,14 @@ import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.util.Mth;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
-/** Client-only Forge arm pose for the player-operated harpoon gun. */
+/** The 0.9 two-handed gun grip, applied without creating an extensible ArmPose. */
 @OnlyIn(Dist.CLIENT)
-public final class HarpoonGunClient {
-    private static final String POSE_NAME = "brassdiver_harpoon_gun";
-
+public final class HarpoonGunPose {
     /** Neutral ModelPart Euler angles; ModelPart applies Z, then Y, then X. */
     private static final float PRIMARY_X = radians(-69.923800F);
     private static final float PRIMARY_Y = radians(-33.160800F);
@@ -32,32 +30,28 @@ public final class HarpoonGunClient {
     private static final float SUPPORT_SLIM_Z = radians(-1.256456F);
 
     /**
-     * Forge replaces the off-hand pose when a main-hand pose is two-handed.
-     * The transformer therefore poses both arms itself when the off-hand is empty.
+     * Replaces only the main-hand gun's vanilla pose method. The return value
+     * tells the mixin whether it must cancel that method. Keeping this at the
+     * old Forge transformer call site preserves the subsequent vanilla attack,
+     * crouch, bob and swim passes instead of overwriting their results later.
      */
-    public static final HumanoidModel.ArmPose ARM_POSE = HumanoidModel.ArmPose.create(
-            POSE_NAME, true, HarpoonGunClient::applyPose
-    );
-
-    public static HumanoidModel.ArmPose getArmPose(LivingEntity entity, InteractionHand hand) {
-        if (hand != InteractionHand.MAIN_HAND) {
-            return null;
+    public static boolean applyPose(HumanoidModel<?> model, LivingEntity entity, HumanoidArm arm) {
+        if (!(entity instanceof AbstractClientPlayer) || arm != entity.getMainArm()
+                || !(entity.getMainHandItem().getItem() instanceof HarpoonGunItem)) {
+            return false;
         }
-        // Other humanoids retain the ordinary one-handed item pose.
-        return entity instanceof AbstractClientPlayer ? ARM_POSE : HumanoidModel.ArmPose.ITEM;
-    }
-
-    private static void applyPose(HumanoidModel<?> model, LivingEntity entity, HumanoidArm arm) {
-        if (!(entity instanceof AbstractClientPlayer) || arm != entity.getMainArm()) {
-            return;
+        HumanoidModel.ArmPose pose = arm == HumanoidArm.RIGHT ? model.rightArmPose : model.leftArmPose;
+        if (pose != HumanoidModel.ArmPose.CROSSBOW_HOLD) {
+            return false;
         }
+
         AbstractClientPlayer player = (AbstractClientPlayer) entity;
-
-        // PlayerRenderer.renderHand reuses the player model for the local
-        // first-person arm. Do not leak this third-person pose into that pass.
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == player && minecraft.options.getCameraType() == CameraType.FIRST_PERSON) {
-            return;
+            // PlayerRenderer.renderHand reuses the player model. The 0.9 custom
+            // transformer was a no-op here; canceling CROSSBOW_HOLD preserves
+            // that first-person behavior as well as the third-person grip.
+            return true;
         }
 
         boolean rightHanded = arm == HumanoidArm.RIGHT;
@@ -84,6 +78,7 @@ public final class HarpoonGunClient {
                         slim ? -SUPPORT_SLIM_Z : -SUPPORT_Z);
             }
         }
+        return true;
     }
 
     private static void setRotation(ModelPart part, Quaternion head, float x, float y, float z) {
@@ -126,6 +121,6 @@ public final class HarpoonGunClient {
         return (float) Math.toRadians(degrees);
     }
 
-    private HarpoonGunClient() {
+    private HarpoonGunPose() {
     }
 }

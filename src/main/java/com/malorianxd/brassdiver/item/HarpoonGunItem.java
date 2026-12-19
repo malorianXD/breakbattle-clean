@@ -1,6 +1,5 @@
 package com.malorianxd.brassdiver.item;
 
-import com.malorianxd.brassdiver.client.HarpoonGunClient;
 import com.malorianxd.brassdiver.entity.PlayerHarpoonEntity;
 import com.malorianxd.brassdiver.registry.ModEntities;
 import com.malorianxd.brassdiver.registry.ModSounds;
@@ -33,9 +32,10 @@ public final class HarpoonGunItem extends Item {
         consumer.accept(new IClientItemExtensions() {
             @Override
             public HumanoidModel.ArmPose getArmPose(LivingEntity entity, InteractionHand hand, ItemStack stack) {
-                // The client helper owns the extensible Forge pose and its
-                // first-person guard; null preserves the off-hand fallback.
-                return HarpoonGunClient.getArmPose(entity, hand);
+                // Use only a vanilla enum value: Forge's extensible ArmPose
+                // ordinals can overflow vanilla/Oculus array-backed pose code.
+                return hand == InteractionHand.MAIN_HAND
+                        ? HumanoidModel.ArmPose.CROSSBOW_HOLD : null;
             }
         });
     }
