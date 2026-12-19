@@ -1372,7 +1372,7 @@ public class BrassDiverEntity extends Monster {
                 && this.harpoonCooldown <= 0 && target != null && this.hasLineOfSight(target)) {
             return AttackType.HARPOON;
         }
-        // Preserve the old close-range fallback when CRUSH is cooling down.
+        // Preserve the old close-range fallback when no crush was selected.
         if (distance < HARPOON_PRIORITY_MIN_RANGE && this.harpoonCooldown <= 0) {
             return AttackType.HARPOON;
         }

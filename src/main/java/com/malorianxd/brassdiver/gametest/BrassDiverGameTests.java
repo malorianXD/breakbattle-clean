@@ -1211,7 +1211,7 @@ public final class BrassDiverGameTests {
             }
         }
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
-        ServerPlayer player = spawnServerPlayer(helper, new BlockPos(15, 2, 21));
+        ServerPlayer player = spawnServerPlayer(helper, helper.absolutePos(new BlockPos(15, 2, 21)));
         float initialHealth = player.getHealth();
         try {
             setInt(diver, "globalCooldown", 0);
@@ -1272,7 +1272,7 @@ public final class BrassDiverGameTests {
     @GameTest(template = TEMPLATE, batch = "zTunnelBatch", timeoutTicks = 60)
     public static void tunnelGrabHoldsFor20TicksThenThrows(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        Difficulty previousDifficulty = level.getServer().getDifficulty();
+        Difficulty previousDifficulty = level.getDifficulty();
         level.getServer().setDifficulty(Difficulty.NORMAL, false);
         // Clear the approach, then make a two-block-high tunnel along +Z.
         for (int x = 16; x <= 18; x++) {
@@ -1291,11 +1291,13 @@ public final class BrassDiverGameTests {
             }
         }
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
-        diver.setPos(17.5D, 2.0D, 17.5D);
+        BlockPos diverWorld = helper.absolutePos(DIVER_POS);
+        diver.setPos(diverWorld.getX() + 0.5D, diverWorld.getY(), diverWorld.getZ() + 0.5D);
         diver.setYRot(0.0F);
         diver.setXRot(0.0F);
-        ServerPlayer player = spawnServerPlayer(helper, new BlockPos(15, 2, 20));
-        player.setPos(17.5D, 2.0D, 20.5D);
+        BlockPos playerWorld = helper.absolutePos(new BlockPos(15, 2, 20));
+        ServerPlayer player = spawnServerPlayer(helper, playerWorld);
+        player.setPos(playerWorld.getX() + 2.5D, playerWorld.getY(), playerWorld.getZ() + 0.5D);
         player.setHealth(20.0F);
         Object goal = null;
         try {
