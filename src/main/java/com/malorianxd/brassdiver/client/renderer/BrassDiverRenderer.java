@@ -5,6 +5,7 @@ import com.malorianxd.brassdiver.client.model.BrassDiverModel;
 import com.malorianxd.brassdiver.entity.BrassDiverEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
@@ -28,6 +29,18 @@ public class BrassDiverRenderer extends MobRenderer<BrassDiverEntity, BrassDiver
                         BrassDiverRenderer.this.entityRenderDispatcher.camera.getPosition(), packedLight);
             }
         });
+    }
+
+    @Override
+    protected RenderType getRenderType(BrassDiverEntity entity, boolean bodyVisible,
+                                       boolean translucentBody, boolean glowing) {
+        if (bodyVisible && !translucentBody) {
+            // Cutout rendering does not alpha-blend the dark glass. Opaque
+            // atlas texels stay opaque in this pass; only glass alpha blends.
+            // Invisible/translucent bodies and outlines retain vanilla logic.
+            return RenderType.entityTranslucent(TEXTURE);
+        }
+        return super.getRenderType(entity, bodyVisible, translucentBody, glowing);
     }
 
     @Override
