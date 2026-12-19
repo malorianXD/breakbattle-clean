@@ -971,8 +971,8 @@ public final class BrassDiverGameTests {
             tick.invoke(diver);
             if (!check(helper, !diver.isStalking() && diver.getTarget() == player,
                     "Direct crosshair contact did not start hunting: distance=" + diver.distanceTo(player)
-                            + ", los=" + diver.hasLineOfSight(player) + ", view=" + player.getViewVector(1.0F)
-                            + ", stalk=" + diver.getStalkTicks(), diver)) {
+                            + ", los=" + diver.hasLineOfSight(player) + ", yaw=" + player.getYRot()
+                            + ", pitch=" + player.getXRot() + ", stalk=" + diver.getStalkTicks(), diver)) {
                 return;
             }
 

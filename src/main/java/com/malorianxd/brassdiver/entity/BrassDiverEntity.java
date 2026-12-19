@@ -354,7 +354,7 @@ public class BrassDiverEntity extends Monster {
             return false;
         }
         Vec3 eye = player.getEyePosition();
-        Vec3 view = player.getViewVector(1.0F);
+        Vec3 view = crosshairVector(player);
         Vec3 end = eye.add(view.scale(STALK_EYE_CONTACT_RANGE));
         ClipContext context = new ClipContext(eye, end, ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE, player) {
@@ -372,6 +372,14 @@ public class BrassDiverEntity extends Monster {
                 entity -> entity != player && entity.isAlive() && !entity.isSpectator()
         );
         return entityHit != null && entityHit.getEntity() == this;
+    }
+
+    /** Server crosshair direction; LivingEntity's head-lerped view is not the camera aim. */
+    private static Vec3 crosshairVector(Player player) {
+        float yaw = player.getYRot() * ((float) Math.PI / 180.0F);
+        float pitch = player.getXRot() * ((float) Math.PI / 180.0F);
+        float cosPitch = Mth.cos(pitch);
+        return new Vec3(-Mth.sin(yaw) * cosPitch, -Mth.sin(pitch), Mth.cos(yaw) * cosPitch);
     }
 
     private void finishStalk() {
