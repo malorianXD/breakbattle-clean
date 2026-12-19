@@ -353,7 +353,11 @@ public final class PlayerHarpoonEntity extends Projectile {
     protected void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.putInt("GunState", this.entityData.get(DATA_STATE));
-        tag.putInt("GunTargetId", this.entityData.get(DATA_TARGET_ID));
+        LivingEntity target = this.getAttachedTarget();
+        if (target != null) {
+            // Numeric entity IDs are not stable across a server restart.
+            tag.putUUID("GunTargetUUID", target.getUUID());
+        }
         tag.putInt("GunStateTicks", this.stateTicks);
         if (this.shotOrigin != null) {
             tag.putDouble("GunOriginX", this.shotOrigin.x);
@@ -374,7 +378,13 @@ public final class PlayerHarpoonEntity extends Projectile {
     protected void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         this.entityData.set(DATA_STATE, tag.getInt("GunState"));
-        this.entityData.set(DATA_TARGET_ID, tag.getInt("GunTargetId"));
+        this.entityData.set(DATA_TARGET_ID, NO_ENTITY_ID);
+        if (tag.hasUUID("GunTargetUUID") && this.level instanceof ServerLevel) {
+            Entity target = ((ServerLevel) this.level).getEntity(tag.getUUID("GunTargetUUID"));
+            if (target instanceof LivingEntity) {
+                this.entityData.set(DATA_TARGET_ID, target.getId());
+            }
+        }
         this.stateTicks = tag.getInt("GunStateTicks");
         if (tag.contains("GunOriginX") && tag.contains("GunOriginY") && tag.contains("GunOriginZ")) {
             this.shotOrigin = new Vec3(
