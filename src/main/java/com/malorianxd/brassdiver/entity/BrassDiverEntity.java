@@ -287,8 +287,7 @@ public class BrassDiverEntity extends Monster {
         Vec3 anchor = this.getChainAnchorPosition();
         Vec3 targetCenter = target.position().add(0.0D, target.getBbHeight() * 0.5D, 0.0D);
         Vec3 offset = anchor.subtract(targetCenter);
-        boolean inReleaseRange = this.distanceTo(target) <= CHAIN_RELEASE_DISTANCE
-                || (offset.horizontalDistance() <= CHAIN_RELEASE_DISTANCE && Math.abs(offset.y) < 2.5D);
+        boolean inReleaseRange = this.distanceTo(target) <= CHAIN_RELEASE_DISTANCE;
         if (inReleaseRange || offset.length() < 1.0E-4D) {
             this.releaseChainForCrush(target);
             return;
