@@ -386,7 +386,7 @@ public final class BrassDiverGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    @GameTest(template = TEMPLATE, batch = "directorBatch", timeoutTicks = 60)
     public static void directorTimerWeatherAndViewRules(GameTestHelper helper) {
         RandomSource random = RandomSource.create(991737L);
         for (int i = 0; i < 2048; i++) {
@@ -424,7 +424,7 @@ public final class BrassDiverGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    @GameTest(template = TEMPLATE, batch = "directorBatch", timeoutTicks = 100)
     public static void directorSpawnsOnlyOneHiddenDiver(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         Difficulty previousDifficulty = level.getDifficulty();
@@ -440,6 +440,12 @@ public final class BrassDiverGameTests {
         BlockPos column = new BlockPos(candidateX, 0, candidateZ);
         int feetY = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, column).getY();
         Map<BlockPos, BlockState> originalBlocks = new HashMap<>();
+        // Batches are sequential, but vanilla leaves entities from a completed
+        // batch in the level. The other test in directorBatch creates no entities,
+        // so removing those leftovers cannot disrupt an active gameplay test.
+        for (BrassDiverEntity leftover : livingDivers(level)) {
+            leftover.discard();
+        }
         List<BrassDiverEntity> before = livingDivers(level);
         try {
             // Build and clear a 5x5 platform so the diver's full width and four
