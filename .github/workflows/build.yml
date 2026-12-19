@@ -91,8 +91,8 @@ jobs:
           if [ "$status" -ne 0 ]; then
             exit "$status"
           fi
-          if ! grep -q 'All 22 required tests passed' gametest.log; then
-            echo 'The twenty-two Brass Diver gameplay tests did not all pass.'
+          if ! grep -q 'All 23 required tests passed' gametest.log; then
+            echo 'The twenty-three Brass Diver gameplay tests did not all pass.'
             exit 1
           fi
 

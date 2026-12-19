@@ -5,6 +5,7 @@ import com.malorianxd.brassdiver.entity.BrassDiverEntity;
 import com.malorianxd.brassdiver.entity.HarpoonEntity;
 import com.malorianxd.brassdiver.registry.ModEntities;
 import com.malorianxd.brassdiver.spawner.BrassDiverDirectorSpawner;
+import com.malorianxd.brassdiver.util.ChainRenderMath;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -349,6 +350,80 @@ public final class BrassDiverGameTests {
             }
             helper.succeed();
         });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void chainRenderVectorReachesWorldTargets(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 23));
+        float partialTick = 0.5F;
+        diver.setPos(17.5D, 2.0D, 17.5D);
+        diver.xo = 17.0D;
+        diver.yo = 2.5D;
+        diver.zo = 17.0D;
+
+        float[] bodyYaws = {0.0F, -90.0F, 37.0F, 123.0F};
+        Vec3[] worldDirections = {
+                new Vec3(0.0D, 0.0D, 1.0D),
+                new Vec3(1.0D, 0.0D, 0.0D),
+                new Vec3(0.0D, 0.0D, 1.0D),
+                new Vec3(0.125D, 0.25D, 1.0D)
+        };
+        for (int i = 0; i < bodyYaws.length; i++) {
+            diver.yBodyRotO = bodyYaws[i] - 20.0F;
+            diver.yBodyRot = bodyYaws[i] + 20.0F;
+            Vec3 diverPosition = ChainRenderMath.getDiverPosition(diver, partialTick);
+            if (!check(helper, vecClose(diverPosition, new Vec3(17.25D, 2.25D, 17.25D)),
+                    "Chain diver interpolation failed in case " + i, diver)) {
+                return;
+            }
+
+            float bodyRad = bodyYaws[i] * Mth.DEG_TO_RAD;
+            Vec3 expectedStart = diverPosition.add(
+                    Math.sin(-bodyRad) * 0.65D - Math.cos(-bodyRad) * 0.75D,
+                    2.05D,
+                    Math.cos(-bodyRad) * 0.65D + Math.sin(-bodyRad) * 0.75D
+            );
+            Vec3 startWorld = ChainRenderMath.getStartWorld(diver, partialTick);
+            if (!check(helper, vecClose(startWorld, expectedStart),
+                    "Chain start ignored yBodyRot in case " + i + ": " + startWorld, diver)) {
+                return;
+            }
+
+            Vec3 expectedDelta = worldDirections[i].scale(6.0D);
+            Vec3 expectedEnd = startWorld.add(expectedDelta);
+            Vec3 interpolationOffset = new Vec3(0.4D, -0.2D, 0.6D);
+            // old = current + offset, hence lerp(p, old, current) adds (1-p)*offset.
+            Vec3 targetBase = expectedEnd.subtract(0.0D, target.getBbHeight() * 0.65D, 0.0D)
+                    .subtract(interpolationOffset.scale(1.0D - partialTick));
+            target.setPos(targetBase.x, targetBase.y, targetBase.z);
+            target.xo = targetBase.x + interpolationOffset.x;
+            target.yo = targetBase.y + interpolationOffset.y;
+            target.zo = targetBase.z + interpolationOffset.z;
+            Vec3 endWorld = ChainRenderMath.getEndWorld(target, partialTick);
+            if (!check(helper, vecClose(endWorld, expectedEnd),
+                    "Chain endpoint missed the interpolated chest in case " + i, target)) {
+                return;
+            }
+
+            Vec3 delta = endWorld.subtract(startWorld);
+            float yaw = ChainRenderMath.getYaw(delta);
+            float pitch = ChainRenderMath.getPitch(delta);
+            double length = delta.length();
+            double horizontal = Math.cos(pitch) * length;
+            // Independent trigonometric reconstruction of YP(yaw) * XP(pitch) * +Z.
+            Vec3 rotatedAxis = new Vec3(
+                    Math.sin(yaw) * horizontal,
+                    -Math.sin(pitch) * length,
+                    Math.cos(yaw) * horizontal
+            );
+            if (!check(helper, vecClose(rotatedAxis, delta),
+                    "Chain local +Z did not aim at the target in case " + i
+                            + ": expected " + delta + ", got " + rotatedAxis, target)) {
+                return;
+            }
+        }
+        helper.succeed();
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
@@ -873,6 +948,10 @@ public final class BrassDiverGameTests {
         target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000.0D);
         target.setHealth(1000.0F);
         return target;
+    }
+
+    private static boolean vecClose(Vec3 actual, Vec3 expected) {
+        return actual.distanceToSqr(expected) < 1.0E-9D;
     }
 
     private static boolean check(GameTestHelper helper, boolean condition, String message, Entity entity) {

@@ -1,8 +1,8 @@
 package com.malorianxd.brassdiver.client.renderer;
 
 import com.malorianxd.brassdiver.BrassDiverMod;
-import com.malorianxd.brassdiver.client.model.BrassDiverModel;
 import com.malorianxd.brassdiver.entity.BrassDiverEntity;
+import com.malorianxd.brassdiver.util.ChainRenderMath;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Matrix3f;
@@ -14,7 +14,6 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
 /** Volume-metal chain links and an oriented 3D hook anchored to world entities. */
@@ -44,98 +43,91 @@ final class ChainRenderer {
     }
 
     /**
-     * Called from a RenderLayer, while the pose stack still contains the
-     * LivingEntityRenderer model transform. The endpoint is transformed back
-     * into that same model-parent space, so the chain follows the animated
-     * right_elbow/harpoon spool instead of a view-dependent approximation.
+     * Called by BrassDiverRenderer before LivingEntityRenderer applies body
+     * rotation, model scale and model translation. The incoming pose contains
+     * only the dispatcher's interpolated entity-position translation.
      */
     static void render(BrassDiverEntity diver, float partialTick, PoseStack poseStack,
-                       MultiBufferSource bufferSource, BrassDiverModel model,
-                       Vec3 diverPosition, Vec3 renderOffset, int packedLight) {
+                       MultiBufferSource bufferSource, int packedLight) {
         Entity endpoint = diver.getChainEndpoint();
         if (endpoint == null || endpoint == diver) {
             return;
         }
 
-        Vec3 start = model.getHarpoonAnchor();
-        boolean attachedToLivingTarget = diver.isChaining() && endpoint instanceof LivingEntity;
-        // Once connected, both the last link and the embedded hook terminate at
-        // the interpolated world-space chest point on the actual target.
-        Vec3 endWorld = HarpoonRenderer.getEndpointPosition(
-                endpoint, partialTick, attachedToLivingTarget
-        );
-
-        // The dispatcher translation cancels algebraically when the endpoint is
-        // made relative to the diver. Only the inverse linear part of the pose
-        // is needed, so no external viewpoint or look vector participates.
-        Vec3 endRelative = endWorld.subtract(diverPosition).subtract(renderOffset);
-        Matrix3f inverseLinear = new Matrix3f(poseStack.last().pose());
-        if (!inverseLinear.invert()) {
-            return;
-        }
-        Vector3f endVector = new Vector3f(endRelative);
-        endVector.transform(inverseLinear);
-        Vec3 end = new Vec3(endVector.x(), endVector.y(), endVector.z());
-        if (!Double.isFinite(end.x) || !Double.isFinite(end.y) || !Double.isFinite(end.z)) {
+        Vec3 diverPosition = ChainRenderMath.getDiverPosition(diver, partialTick);
+        Vec3 startWorld = ChainRenderMath.getStartWorld(diver, partialTick);
+        Vec3 endWorld = ChainRenderMath.getEndWorld(endpoint, partialTick);
+        Vec3 vec = endWorld.subtract(startWorld);
+        double length = vec.length();
+        if (!Double.isFinite(length) || length < 1.0E-4D) {
             return;
         }
 
-        Vec3 delta = end.subtract(start);
-        double distance = delta.length();
-        if (distance < 1.0E-4D) {
-            return;
-        }
-        Vec3 direction = delta.scale(1.0D / distance);
+        float yaw = ChainRenderMath.getYaw(vec);
+        float pitch = ChainRenderMath.getPitch(vec);
+        poseStack.pushPose();
+        try {
+            poseStack.translate(
+                    startWorld.x - diverPosition.x,
+                    startWorld.y - diverPosition.y,
+                    startWorld.z - diverPosition.z
+            );
+            // Local +Z is the chain axis. Yaw then pitch maps it exactly onto
+            // endWorld - startWorld without inheriting the diver's model pose.
+            poseStack.mulPose(Vector3f.YP.rotation(yaw));
+            poseStack.mulPose(Vector3f.XP.rotation(pitch));
+            drawLinks(poseStack, bufferSource, length, packedLight);
 
-        // The target's own depth hides the inserted portion. The final link
-        // reaches the chest point without extending through to the far side.
-        drawLinks(poseStack, bufferSource, start, end, packedLight);
-
-        // The flying projectile owns its tip in HarpoonRenderer. Once attached,
-        // place the hook body one tip-length back so its point is exactly `end`.
-        if (diver.isChaining()) {
-            Vec3 hookBase = end.subtract(direction.scale(EMBEDDED_HOOK_TIP_LENGTH));
-            renderHook(poseStack, bufferSource, hookBase, direction, true, packedLight);
+            // HarpoonRenderer owns the flying tip. For an attached target, put
+            // the hook body one tip-length back so its point is exactly z=length.
+            if (diver.isChaining()) {
+                Vec3 hookBase = new Vec3(0.0D, 0.0D, length - EMBEDDED_HOOK_TIP_LENGTH);
+                renderHook(poseStack, bufferSource, hookBase,
+                        new Vec3(0.0D, 0.0D, 1.0D), true, packedLight);
+            }
+        } finally {
+            poseStack.popPose();
         }
     }
 
     private static void drawLinks(PoseStack poseStack, MultiBufferSource bufferSource,
-                                  Vec3 start, Vec3 end, int packedLight) {
-        Vec3 delta = end.subtract(start);
-        double distance = delta.length();
-        if (distance < 0.04D) {
+                                  double length, int packedLight) {
+        if (length < 0.04D) {
             return;
         }
-        Vec3 direction = delta.scale(1.0D / distance);
-        Vec3 side = perpendicular(direction);
-        Vec3 up = side.cross(direction).normalize();
-        int links = Mth.clamp(Mth.ceil(distance / LINK_SPACING), 1, MAX_LINKS);
-        double spacing = distance / links;
+        int links = Mth.clamp(Mth.ceil(length / LINK_SPACING), 1, MAX_LINKS);
+        double spacing = length / links;
         // Centers are 0.25–0.30 blocks apart in normal use, while each link
         // is 35% longer than its center spacing: adjacent links overlap.
         double halfLength = spacing * 0.5D * LINK_LENGTH_OVERLAP;
         VertexConsumer consumer = bufferSource.getBuffer(RenderType.entityCutoutNoCull(LINK_TEXTURE));
-        PoseStack.Pose pose = poseStack.last();
+        Vec3 outOfPlane = new Vec3(0.0D, 1.0D, 0.0D);
 
         for (int i = 0; i < links; i++) {
-            Vec3 center = start.add(delta.scale((i + 0.5D) / links));
-            // Exact quarter-turn alternation around the longitudinal axis.
-            double roll = i * Math.PI * 0.5D;
-            Vec3 axis = side.scale(Math.cos(roll)).add(up.scale(Math.sin(roll))).normalize();
-            Vec3 outOfPlane = direction.cross(axis).normalize();
-            Vec3 color = (i & 1) == 0 ? STEEL : DARK_STEEL;
+            poseStack.pushPose();
+            try {
+                poseStack.translate(0.0D, 0.0D, (i + 0.5D) * spacing);
+                // Alternate every link by exactly 90 degrees around local +Z.
+                poseStack.mulPose(Vector3f.ZP.rotation((float) (i * Math.PI * 0.5D)));
+                PoseStack.Pose pose = poseStack.last();
+                Vec3 color = (i & 1) == 0 ? STEEL : DARK_STEEL;
 
-            // Eight solid beams form an octagonal metal ring. This is real 3D
-            // geometry, not a textured quad with a transparent donut center.
-            for (int segment = 0; segment < LINK_SEGMENTS; segment++) {
-                double a0 = segment * Math.PI * 2.0D / LINK_SEGMENTS;
-                double a1 = (segment + 1) * Math.PI * 2.0D / LINK_SEGMENTS;
-                Vec3 p0 = center.add(direction.scale(Math.cos(a0) * halfLength))
-                        .add(axis.scale(Math.sin(a0) * LINK_RADIUS));
-                Vec3 p1 = center.add(direction.scale(Math.cos(a1) * halfLength))
-                        .add(axis.scale(Math.sin(a1) * LINK_RADIUS));
-                drawBeam(consumer, pose, p0, p1, outOfPlane,
-                        LINK_THICKNESS, LINK_DEPTH, LINK_THICKNESS * 0.8D, color, packedLight);
+                // Canonical link: an octagonal solid ring in the local XZ plane.
+                // The parent pose has already aligned local +Z with the target.
+                for (int segment = 0; segment < LINK_SEGMENTS; segment++) {
+                    double a0 = segment * Math.PI * 2.0D / LINK_SEGMENTS;
+                    double a1 = (segment + 1) * Math.PI * 2.0D / LINK_SEGMENTS;
+                    Vec3 p0 = new Vec3(
+                            Math.sin(a0) * LINK_RADIUS, 0.0D, Math.cos(a0) * halfLength
+                    );
+                    Vec3 p1 = new Vec3(
+                            Math.sin(a1) * LINK_RADIUS, 0.0D, Math.cos(a1) * halfLength
+                    );
+                    drawBeam(consumer, pose, p0, p1, outOfPlane,
+                            LINK_THICKNESS, LINK_DEPTH, LINK_THICKNESS * 0.8D, color, packedLight);
+                }
+            } finally {
+                poseStack.popPose();
             }
         }
     }
