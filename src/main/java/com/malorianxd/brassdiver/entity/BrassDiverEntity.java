@@ -750,7 +750,7 @@ public class BrassDiverEntity extends Monster {
         }
         Player player = event.player;
         boolean running = player.isSprinting() && !player.isCrouching();
-        boolean jumping = running && !player.onGround && player.getDeltaMovement().y > 0.0D;
+        boolean jumping = running && !player.isOnGround() && player.getDeltaMovement().y > 0.0D;
         if ((running || jumping) && player.level instanceof ServerLevel) {
             emitNoise((ServerLevel) player.level,
                     player.getX(), player.getY(), player.getZ());
