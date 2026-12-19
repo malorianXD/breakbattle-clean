@@ -198,7 +198,8 @@ public final class BrassDiverGameTests {
             float halfPhase = diver.getWalkPhase(1.0F);
             int second = (Integer) advance.invoke(diver, BrassDiverEntity.STEP_DISTANCE / 2.0D, true);
             float oneStepPhase = diver.getWalkPhase(1.0F);
-            int third = (Integer) advance.invoke(diver, BrassDiverEntity.STEP_DISTANCE, true);
+            int third = (Integer) advance.invoke(diver, BrassDiverEntity.STEP_DISTANCE / 2.0D, true);
+            third += (Integer) advance.invoke(diver, BrassDiverEntity.STEP_DISTANCE / 2.0D, true);
             float twoStepPhase = diver.getWalkPhase(1.0F);
             float stoppedPhase = twoStepPhase;
             int stoppedSteps = 0;
