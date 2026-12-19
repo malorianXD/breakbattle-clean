@@ -45,7 +45,7 @@ Brass Diver **0.9.5** — мод для **Minecraft Java 1.19.2 / Forge 43.5.2**
 - **PRESSURE_BURST** — радиальный выброс давления с уроном, отталкиванием и эффектами.
 - **DOOR_BASH** — отдельный heavy right-arm/spool удар по doors, fence gates, trapdoors, glass и glass panes на пути к цели или сохранённому шуму в радиусе `2.5` блока. Разрушение использует `level.destroyBlock(pos, true)`, material break sound и Forge `mobGriefing` check; обычный combat и investigation возобновляются после удара.
 - **Pressure reset** — если aggroed player находится в пределах `6` блоков, path blocked и ни одна атака/harpoon не может пройти более `100` тиков, водолаз вентилирует `CAMPFIRE_COSY_SMOKE` и `ASH` через укрытие в радиусе `5.5` блока. Игроки внутри получают Darkness `4` секунды, Confusion `5` секунд и `2.0F` suffocation damage каждые `2` секунды.
-- **TUNNEL_GRAB** — для игрока в двухблочном узком проходе на `1.5–3.5` блока, если гигант не может туда влезть, но имеет direct eye/chest access. Атака длится `35` тиков: crouch через `body.xRot`, left-arm reach и synced `grabbedTargetId`; затем `20` тиков плавного hold перед visor примерно на `2.2` блока с motion packets и запретом побега, после чего throw назад с `8.0F` урона и knockback.
+- **TUNNEL_GRAB** — для игрока в двухблочном узком проходе на `1.5–3.5` блока, если гигант не может туда влезть, но имеет direct eye/chest access. Атака длится `35` тиков: crouch через `body.xRot`, left-arm reach и synced `grabbedTargetId`; затем `20` тиков плавного hold перед visor примерно на `2.2` блока с motion packets и запретом побега, после чего throw назад к входу из укрытия с `8.0F` урона и knockback.
 - Entity harpoon uses selection/firing range `30` блоков, chain break distance `36`, initial/post-shot cooldowns `15`/`42` тика и hook speed `2.15F`; visible targets в band `6–30` блоков получают harpoon priority over простым chasing.
 - Модель разделена на бедра/колени/стопы и плечи/локти; катушка крепится к `right_elbow/harpoon`. `left_foot` и `right_foot` находятся внутри коленей с offset `y=6` и содержат ботинки локальных `y=0–6` (общие `y=18–24`). Опорная стопа компенсирует сумму углов ноги и колена, а наклон добавляется только выносимой стопе.
 - Базовая осанка: корпус `xRot=0.14`, шлем `-0.12`, ноги `-0.09`, колени `0.15`. Высота `root.y` вычисляется по кинематике сегментов `12+6+6`, поэтому видимая подошва опорной ноги остается на `y=24` без произвольного вертикального bob. Наложенные детали имеют `CubeDeformation(0.15F)` или несовпадающие размеры.
@@ -76,7 +76,7 @@ Brass Diver **0.9.5** — мод для **Minecraft Java 1.19.2 / Forge 43.5.2**
 
 ## Проверки
 
-CI выполняет реальную ForgeGradle-сборку, проверку содержимого JAR, запуск dedicated server, headless-инициализацию клиента (LWJGL/OpenGL и sound engine) и **39 серверных GameTests**. Workflow сверяет число passed tests с количеством `@GameTest` методов, чтобы ожидаемый total не оставался устаревшим:
+CI выполняет реальную ForgeGradle-сборку, проверку содержимого JAR, запуск dedicated server, headless-инициализацию клиента (LWJGL/OpenGL и sound engine) и **40 серверных GameTests**. Workflow сверяет число passed tests с количеством `@GameTest` методов, чтобы ожидаемый total не оставался устаревшим:
 
 1. атрибуты и размеры сущности;
 2. урон и slowness от CRUSH;
@@ -116,6 +116,7 @@ CI выполняет реальную ForgeGradle-сборку, проверк�
 36. door-bash `mobGriefing=false`;
 37. Corrupted dash glass/leaves/planks/stone filters, plank config default/override и неизменность motion;
 38. pressure reset threshold `100/101`, wall-crossing effects и двухсекундный damage interval на реальном `ServerPlayer`;
-39. tunnel grab detection, synced target ID, 20-tick hold, throw damage/knockback и cleanup через настоящий goal.
+39. tunnel grab detection, synced target ID, 20-tick hold, out-of-cover throw damage/knockback и cleanup через настоящий goal;
+40. настоящий door-bash goal для pursuit target и saved-noise investigation, включая impact tick и clean finish.
 
 GameTests используют настоящий `ServerLevel`, сущности и projectile tick loop. Headless client smoke **не заменяет ручную приёмку**: надо посмотреть в обычном Forge client новую хромоту и опущенную левую руку, нисходящий шланг и положение дыма, отсутствие конуса, UV и тусклость визора в темноте, объемную модель винтовки в GUI/first/third person, совпадение цепи и крюка с целью, отдельные звенья, player motion sync и cadence анимации. Для 0.9.5 gun pose отдельно проверить обе third-person руки на normal/slim и left/right: рукоять должна лежать в кулаке, опорная рука — на корпусе, ствол и трезубец — вперёд по взгляду без drift при повороте головы; также проверить first-person, off-hand, attack/crouch/swim/bob, armor layers, shadows и Oculus/Iris. Для новых DOOR_BASH/TUNNEL_GRAB проверить читаемость crouch/reach/throw, фактическое path breaking, motion sync и heavy breathing в обычном client. У Broken Spear проверить подъём примерно на 1.5–2 блока без «космической катапульты», отсутствие урона/knockback именно от discharge и сохранение sparks/звука/пожара. Также послушать директорский гул, выстрел лебёдки и все пять новых corrupted sounds. Статические метрики OGG, матричная проверка transform и проверка alpha текстуры не являются listening/visual test.

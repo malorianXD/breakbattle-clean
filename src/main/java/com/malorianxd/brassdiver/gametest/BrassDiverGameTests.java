@@ -1098,6 +1098,14 @@ public final class BrassDiverGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void doorBashGoalPursuesTargetAndInvestigatesNoise(GameTestHelper helper) {
+        if (!verifyDoorBashGoal(helper, false) || !verifyDoorBashGoal(helper, true)) {
+            return;
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = TEMPLATE, batch = "zGriefingBatch", timeoutTicks = 60)
     public static void doorBashRespectsMobGriefing(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -1168,6 +1176,13 @@ public final class BrassDiverGameTests {
             perform.setAccessible(true);
             breakBlocks.setAccessible(true);
             begin.invoke(diver, BrassDiverEntity.AttackType.OVERPRESSURE_SLAM);
+            breakBlocks.invoke(diver);
+            if (!check(helper, diver.getSlamPhase() == CorruptedBrassDiverEntity.SlamPhase.WINDUP
+                            && helper.getBlockState(glass).is(Blocks.GLASS)
+                            && helper.getBlockState(fence).is(Blocks.OAK_FENCE),
+                    "Dash destruction ran outside the DASH phase", diver)) {
+                return;
+            }
             perform.invoke(diver, BrassDiverEntity.AttackType.OVERPRESSURE_SLAM, target);
             Vec3 motion = new Vec3(0.2D, 0.0D, 0.3D);
             diver.setDeltaMovement(motion);
@@ -1405,9 +1420,9 @@ public final class BrassDiverGameTests {
             if (!check(helper, diver.getAttackTick() == BrassDiverEntity.TUNNEL_GRAB_THROW_TICK
                             && BrassDiverEntity.TUNNEL_GRAB_DAMAGE == 8.0F
                             && throwDamage > 0.0F && throwDamage <= 8.01F
-                            && throwMotion.z > 0.35D && throwMotion.y >= 0.55D
+                            && throwMotion.z < -0.35D && throwMotion.y >= 0.55D
                             && player.hurtMarked && diver.getGrabbedTargetId() == -1,
-                    "Tunnel grab throw did not apply damage and backward knockback: " + throwState,
+                    "Tunnel grab throw did not apply damage and out-of-cover knockback: " + throwState,
                     player)) {
                 return;
             }
@@ -1938,6 +1953,71 @@ public final class BrassDiverGameTests {
                                       Map<BlockPos, BlockState> originalBlocks) {
         originalBlocks.putIfAbsent(pos, level.getBlockState(pos));
         level.setBlock(pos, state, 3);
+    }
+
+    private static boolean verifyDoorBashGoal(GameTestHelper helper, boolean investigation) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        IronGolem target = investigation ? null : target(helper, new BlockPos(17, 2, 21));
+        BlockPos glass = new BlockPos(17, 2, 19);
+        Object goal = null;
+        try {
+            helper.setBlock(glass, Blocks.GLASS);
+            if (investigation) {
+                Field noise = BrassDiverEntity.class.getDeclaredField("heardNoise");
+                noise.setAccessible(true);
+                noise.set(diver, Vec3.atCenterOf(helper.absolutePos(new BlockPos(17, 2, 21))));
+            } else {
+                diver.setTarget(target);
+            }
+            Class<?> goalClass = Class.forName(BrassDiverEntity.class.getName() + "$DiverDoorBashGoal");
+            Constructor<?> constructor = goalClass.getDeclaredConstructor(BrassDiverEntity.class);
+            constructor.setAccessible(true);
+            goal = constructor.newInstance(diver);
+            Method canUse = goalClass.getDeclaredMethod("canUse");
+            Method start = goalClass.getDeclaredMethod("start");
+            Method tick = goalClass.getDeclaredMethod("tick");
+            Method stop = goalClass.getDeclaredMethod("stop");
+            canUse.setAccessible(true);
+            start.setAccessible(true);
+            tick.setAccessible(true);
+            stop.setAccessible(true);
+            if (!check(helper, (Boolean) canUse.invoke(goal),
+                    "Door-bash goal did not find its " + (investigation ? "noise" : "target") + " path", diver)) {
+                return false;
+            }
+            start.invoke(goal);
+            for (int i = 0; i < BrassDiverEntity.AttackType.DOOR_BASH.getDuration(); i++) {
+                tick.invoke(goal);
+                if (i == 11 && !check(helper, helper.getBlockState(glass).isAir()
+                                && diver.getAttackType() == BrassDiverEntity.AttackType.DOOR_BASH,
+                        "Door-bash goal missed its impact tick", diver)) {
+                    return false;
+                }
+            }
+            stop.invoke(goal);
+            goal = null;
+            return check(helper, diver.getAttackRecoveryTick() >= 0
+                            && (investigation ? diver.getTarget() == null && getField(diver, "heardNoise") != null
+                            : diver.getTarget() == target),
+                    "Door-bash goal did not finish its pursuit/investigation cleanly", diver);
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise door-bash goal: " + exception, diver);
+            return false;
+        } finally {
+            if (goal != null) {
+                try {
+                    Method stop = goal.getClass().getDeclaredMethod("stop");
+                    stop.setAccessible(true);
+                    stop.invoke(goal);
+                } catch (ReflectiveOperationException ignored) {
+                    // Preserve the original test failure.
+                }
+            }
+            diver.discard();
+            if (target != null) {
+                target.discard();
+            }
+        }
     }
 
     private static boolean verifyDoorBash(GameTestHelper helper,

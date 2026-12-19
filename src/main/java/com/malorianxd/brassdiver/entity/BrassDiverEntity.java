@@ -337,7 +337,7 @@ public class BrassDiverEntity extends Monster {
     private void affectPressureVentPlayers(boolean damage) {
         double radiusSqr = PRESSURE_VENT_RADIUS * PRESSURE_VENT_RADIUS;
         List<Player> players = this.level.getEntitiesOfClass(Player.class,
-                this.getBoundingBox().inflate(PRESSURE_VENT_RADIUS, 2.0D, PRESSURE_VENT_RADIUS),
+                this.getBoundingBox().inflate(PRESSURE_VENT_RADIUS),
                 player -> player.isAlive() && !player.isSpectator()
                         && player.distanceToSqr(this) <= radiusSqr);
         for (Player player : players) {
@@ -1042,7 +1042,7 @@ public class BrassDiverEntity extends Monster {
         }
     }
 
-    /** Throw away from the diver, back along the tunnel/out of its cover. */
+    /** Throw along the saved exit vector, back out of the tunnel cover. */
     protected void throwTunnelGrabbedPlayer(Player player, Vec3 direction) {
         if (!this.isValidGrabbedPlayer(player)) {
             this.entityData.set(DATA_GRABBED_TARGET_ID, NO_GRABBED_TARGET);
@@ -1056,7 +1056,7 @@ public class BrassDiverEntity extends Monster {
         }
         player.hurt(DamageSource.mobAttack(this), TUNNEL_GRAB_DAMAGE);
         // LivingEntity.knockback subtracts the supplied vector. Supplying the
-        // inverse direction therefore throws the player away from the diver.
+        // inverse of the desired exit direction produces the throw impulse.
         player.knockback(1.15D, -horizontal.x, -horizontal.z);
         Vec3 knocked = player.getDeltaMovement();
         player.setDeltaMovement(knocked.x + horizontal.x * 0.35D,
@@ -1451,10 +1451,16 @@ public class BrassDiverEntity extends Monster {
 
         @Override
         public boolean canContinueToUse() {
-            return this.diver.isAlive() && this.player != null && this.diver.isValidGrabbedPlayer(this.player)
-                    && this.diver.getTarget() == this.player
-                    && this.diver.getAttackType() == AttackType.TUNNEL_GRAB
-                    && this.diver.getAttackRecoveryTick() < 0;
+            if (!this.diver.isAlive() || this.player == null || !this.diver.isValidGrabbedPlayer(this.player)
+                    || this.diver.getTarget() != this.player
+                    || this.diver.getAttackType() != AttackType.TUNNEL_GRAB
+                    || this.diver.getAttackRecoveryTick() >= 0) {
+                return false;
+            }
+            // Before the hand closes, the target must still be in the same
+            // narrow opening. During the hold it is intentionally pulled out.
+            return this.attackTick >= AttackType.TUNNEL_GRAB.hitTick
+                    || this.diver.canTunnelGrab(this.player);
         }
 
         @Override
@@ -1472,7 +1478,9 @@ public class BrassDiverEntity extends Monster {
             this.player = (Player) this.diver.getTarget();
             this.attackTick = 0;
             this.thrown = false;
-            Vec3 offset = this.player.position().subtract(this.diver.position());
+            // The diver is outside the opening; the vector toward the diver
+            // leads back through the entrance instead of deeper into cover.
+            Vec3 offset = this.diver.position().subtract(this.player.position());
             this.throwDirection = new Vec3(offset.x, 0.0D, offset.z);
             if (this.throwDirection.lengthSqr() < 1.0E-6D) {
                 this.throwDirection = this.diver.horizontalViewVector();
