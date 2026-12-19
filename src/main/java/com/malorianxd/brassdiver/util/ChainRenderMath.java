@@ -55,7 +55,7 @@ public final class ChainRenderMath {
         Vec3 view = player.getViewVector(partialTick);
         Vec3 horizontal = new Vec3(view.x, 0.0D, view.z);
         if (horizontal.lengthSqr() < 1.0E-8D) {
-            float yaw = player.getYRot(partialTick) * Mth.DEG_TO_RAD;
+            float yaw = player.getViewYRot(partialTick) * Mth.DEG_TO_RAD;
             horizontal = new Vec3(-Math.sin(yaw), 0.0D, Math.cos(yaw));
         } else {
             horizontal = horizontal.normalize();
