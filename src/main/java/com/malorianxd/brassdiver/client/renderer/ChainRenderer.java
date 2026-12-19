@@ -59,8 +59,9 @@ final class ChainRenderer {
         Vec3 start = model.getHarpoonAnchor();
         boolean attachedToLivingTarget = diver.isChaining() && endpoint instanceof LivingEntity;
         // Once connected, both the last link and the embedded hook terminate at
-        // the actual hitbox center. Using the projectile's old flight position
-        // here let the tip sail through the target and appear behind its back.
+        // the interpolated world-space attachment point on the actual target.
+        // The camera is used only below to convert that fixed world point into
+        // this layer's pose space; it never chooses or moves the endpoint.
         Vec3 endWorld = HarpoonRenderer.getEndpointPosition(
                 endpoint, partialTick, attachedToLivingTarget
         );
@@ -88,8 +89,8 @@ final class ChainRenderer {
         Vec3 direction = delta.scale(1.0D / distance);
 
         // The target's own depth hides the inserted portion. Keeping the end at
-        // the hitbox center makes the shaft enter the target and the point stay
-        // embedded instead of extending through to the far side.
+        // the attachment point makes the shaft enter the target and the point
+        // stay embedded instead of extending through to the far side.
         drawLinks(poseStack, bufferSource, start, end, packedLight);
 
         // The flying projectile owns its tip in HarpoonRenderer. Once attached,

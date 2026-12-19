@@ -1,5 +1,6 @@
 package com.malorianxd.brassdiver.entity;
 
+import com.malorianxd.brassdiver.BrassDiverMod;
 import com.malorianxd.brassdiver.registry.ModEntities;
 import com.malorianxd.brassdiver.registry.ModSounds;
 import net.minecraft.core.BlockPos;
@@ -32,11 +33,25 @@ import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Material;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraftforge.common.Tags;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 
+import javax.annotation.Nullable;
 import java.util.EnumSet;
 import java.util.List;
 
@@ -45,6 +60,7 @@ import java.util.List;
  * Its close attack clamps and pulls, its ranged attack fires a chain hook,
  * and its defensive attack vents a radial pressure wave.
  */
+@Mod.EventBusSubscriber(modid = BrassDiverMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class BrassDiverEntity extends Monster {
     public static final double STEP_DISTANCE = 1.65D;
     public static final float CHAIN_DAMAGE = 7.0F;
@@ -54,6 +70,9 @@ public class BrassDiverEntity extends Monster {
     private static final int CHAIN_LOS_GRACE_TICKS = 10;
     private static final double CHAIN_FIRST_LIFT = 0.10D;
     private static final int NO_CHAIN_ID = -1;
+    private static final double NOISE_RADIUS = 20.0D;
+    private static final int NOISE_COOLDOWN_TICKS = 40;
+    private static final int NOISE_INVESTIGATION_TICKS = 100;
 
     private static final EntityDataAccessor<Integer> DATA_ATTACK_ID =
             SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
@@ -71,6 +90,9 @@ public class BrassDiverEntity extends Monster {
     private int chainTicks;
     private int chainBlockedTicks;
     private boolean chainCrushPending;
+    private Vec3 heardNoise;
+    private int noiseCooldown;
+    private int noiseInvestigationTicks;
 
     // Both sides measure actual horizontal movement. The model interpolates
     // these values, while the server uses the same distance for footfalls.
@@ -119,27 +141,90 @@ public class BrassDiverEntity extends Monster {
     }
 
     @Override
+    public void setTarget(@Nullable LivingEntity target) {
+        // Divers are not valid prey for one another, including via hurt-by-target.
+        super.setTarget(target instanceof BrassDiverEntity ? null : target);
+    }
+
+    @Override
+    public boolean canAttack(LivingEntity target) {
+        // Also lets TargetGoal stop cleanly instead of retaining a rejected
+        // diver in its internal targetMob field.
+        return target != null && !(target instanceof BrassDiverEntity) && super.canAttack(target);
+    }
+
+    @Override
     public void aiStep() {
         if (!this.level.isClientSide) {
             this.tickChain();
         }
         super.aiStep();
+        if (!this.level.isClientSide) {
+            this.tickNoiseInvestigation();
+        }
 
         double dx = this.getX() - this.xo;
         double dz = this.getZ() - this.zo;
         double distance = Math.sqrt(dx * dx + dz * dz);
-        int footfalls = this.advanceWalkCycle(distance, this.onGround && !this.isInWater());
+        this.advanceWalkCycle(distance, this.onGround && !this.isInWater());
 
         if (!this.level.isClientSide) {
-            for (int i = 0; i < footfalls; i++) {
-                float pitch = 0.68F + this.random.nextFloat() * 0.08F;
-                this.playSound(ModSounds.STEP.get(), 1.3F, pitch);
-            }
             this.globalCooldown = Math.max(0, this.globalCooldown - 1);
             this.crushCooldown = Math.max(0, this.crushCooldown - 1);
             this.harpoonCooldown = Math.max(0, this.harpoonCooldown - 1);
             this.burstCooldown = Math.max(0, this.burstCooldown - 1);
+            this.noiseCooldown = Math.max(0, this.noiseCooldown - 1);
         }
+    }
+
+    /**
+     * Keeps vanilla's distance-based footfall trigger aligned with the custom
+     * walk phase. Entity.move() remains the only step-sound timer.
+     */
+    @Override
+    protected float nextStep() {
+        return (float) (this.moveDist + STEP_DISTANCE * 0.6D);
+    }
+
+    private void tickNoiseInvestigation() {
+        if (this.getTarget() != null || this.isChaining()) {
+            this.heardNoise = null;
+            this.noiseInvestigationTicks = 0;
+            return;
+        }
+        if (this.heardNoise == null) {
+            return;
+        }
+
+        this.noiseInvestigationTicks++;
+        if (this.noiseInvestigationTicks > NOISE_INVESTIGATION_TICKS
+                || this.distanceToSqr(this.heardNoise.x, this.heardNoise.y, this.heardNoise.z) < 1.0D) {
+            this.heardNoise = null;
+            this.noiseInvestigationTicks = 0;
+            return;
+        }
+
+        // Reassert the saved world position periodically after goals have
+        // ticked, without rebuilding the path every tick. This is an
+        // investigation path, never a direct target/aggro assignment.
+        if (this.noiseInvestigationTicks == 1 || this.noiseInvestigationTicks % 10 == 0) {
+            this.getNavigation().moveTo(
+                    this.heardNoise.x, this.heardNoise.y, this.heardNoise.z, 1.0D
+            );
+        }
+    }
+
+    private void hearNoise(Vec3 noise) {
+        if (this.level.isClientSide || !this.isAlive() || this.getTarget() != null
+                || this.isChaining() || this.noiseCooldown > 0) {
+            return;
+        }
+        this.heardNoise = noise;
+        this.noiseInvestigationTicks = 0;
+        this.noiseCooldown = NOISE_COOLDOWN_TICKS;
+        this.getNavigation().moveTo(noise.x, noise.y, noise.z, 1.0D);
+        this.playSound(ModSounds.NOISE.get(), 1.0F,
+                0.55F + this.random.nextFloat() * 0.10F);
     }
 
     /**
@@ -223,8 +308,9 @@ public class BrassDiverEntity extends Monster {
     /** Starts the server-authoritative tether after the projectile has connected. */
     public boolean attachChain(LivingEntity target) {
         if (this.level.isClientSide || !this.isAlive() || !target.isAlive()
-                || target == this || target.isSpectator() || this.isChaining()
-                || this.distanceTo(target) > CHAIN_BREAK_DISTANCE || !this.hasLineOfSight(target)) {
+                || target == this || target.isSpectator() || target instanceof BrassDiverEntity
+                || this.isChaining() || this.distanceTo(target) > CHAIN_BREAK_DISTANCE
+                || !this.hasLineOfSight(target)) {
             return false;
         }
         this.entityData.set(DATA_CHAIN_PROJECTILE_ID, NO_CHAIN_ID);
@@ -250,6 +336,7 @@ public class BrassDiverEntity extends Monster {
         LivingEntity target = this.getChainTarget();
         this.chainTicks++;
         if (target == null || !this.isAlive() || !target.isAlive()
+                || target instanceof BrassDiverEntity
                 || this.chainTicks >= CHAIN_DURATION_TICKS
                 || this.distanceTo(target) > CHAIN_BREAK_DISTANCE) {
             this.releaseChain(true);
@@ -325,12 +412,20 @@ public class BrassDiverEntity extends Monster {
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
+        if (isDiverAttacker(source)) {
+            return false;
+        }
         boolean result = super.hurt(source, amount);
         if (result && !this.level.isClientSide && this.isChaining() && isPlayerMelee(source)) {
             // A successful player melee hit is an explicit counterplay window.
             this.releaseChain(true);
         }
         return result;
+    }
+
+    private static boolean isDiverAttacker(DamageSource source) {
+        return source.getEntity() instanceof BrassDiverEntity
+                || source.getDirectEntity() instanceof BrassDiverEntity;
     }
 
     private static boolean isPlayerMelee(DamageSource source) {
@@ -352,6 +447,42 @@ public class BrassDiverEntity extends Monster {
         return 3.12F;
     }
 
+    /**
+     * The diver's optics see through glass, but not through ordinary solid
+     * blocks. Sensing and NearestAttackableTargetGoal both call this method.
+     */
+    @Override
+    public boolean hasLineOfSight(Entity target) {
+        if (target.level != this.level) {
+            return false;
+        }
+        Vec3 from = this.getEyePosition();
+        Vec3 to = target.getEyePosition();
+        if (to.distanceTo(from) > 128.0D) {
+            return false;
+        }
+
+        ClipContext context = new ClipContext(
+                from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this
+        ) {
+            @Override
+            public VoxelShape getBlockShape(BlockState state, BlockGetter level, BlockPos pos) {
+                if (isGlass(state)) {
+                    return Shapes.empty();
+                }
+                return super.getBlockShape(state, level, pos);
+            }
+        };
+        BlockHitResult hit = this.level.clip(context);
+        return hit.getType() == HitResult.Type.MISS;
+    }
+
+    private static boolean isGlass(BlockState state) {
+        return state.is(Tags.Blocks.GLASS)
+                || state.is(Tags.Blocks.GLASS_PANES)
+                || state.getMaterial() == Material.GLASS;
+    }
+
     @Override
     public boolean isPushable() {
         return false;
@@ -359,20 +490,21 @@ public class BrassDiverEntity extends Monster {
 
     @Override
     protected void playStepSound(BlockPos pos, BlockState state) {
-        // Vanilla's per-block trigger is suppressed. aiStep() emits the heavy
-        // footfall at the same STEP_DISTANCE boundary used by the walk phase.
+        // Keep the ordinary material footstep, then add the heavy brass layer.
+        super.playStepSound(pos, state);
+        this.playSound(ModSounds.HEAVY_STEP.get(), 1.5F,
+                0.50F + this.random.nextFloat() * 0.10F);
     }
 
     @Override
     protected SoundEvent getAmbientSound() {
-        return ModSounds.AMBIENT.get();
+        return this.getTarget() == null ? ModSounds.IDLE_BREATH.get() : null;
     }
 
     @Override
     public int getAmbientSoundInterval() {
-        // Mob.baseTick() is the sole ambient trigger. A long interval prevents
-        // the old manual aiStep() roll and vanilla timer from overlapping.
-        return 1200;
+        // Mob.baseTick() is the sole ambient trigger; no manual aiStep roll.
+        return this.getTarget() == null ? 80 + this.random.nextInt(41) : 1200;
     }
 
     @Override
@@ -387,12 +519,14 @@ public class BrassDiverEntity extends Monster {
 
     @Override
     protected float getSoundVolume() {
-        return 1.0F;
+        return this.getTarget() == null ? 1.5F : 1.0F;
     }
 
     @Override
     public float getVoicePitch() {
-        return 0.85F;
+        return this.getTarget() == null
+                ? 0.55F + this.random.nextFloat() * 0.10F
+                : 0.85F;
     }
 
     public AttackType getAttackType() {
@@ -469,6 +603,10 @@ public class BrassDiverEntity extends Monster {
         }
     }
 
+    private boolean canHarm(LivingEntity entity) {
+        return entity != this && entity.isAlive() && !(entity instanceof BrassDiverEntity);
+    }
+
     /** A short-range clamp: damage, a pull toward the diver, and a brief pin. */
     private void performCrush() {
         Vec3 forward = this.horizontalViewVector();
@@ -476,7 +614,7 @@ public class BrassDiverEntity extends Monster {
         List<LivingEntity> victims = this.level.getEntitiesOfClass(
                 LivingEntity.class,
                 area,
-                entity -> entity != this && entity.isAlive() && !(entity instanceof BrassDiverEntity)
+                this::canHarm
         );
         float damage = (float) this.getAttributeValue(Attributes.ATTACK_DAMAGE);
         boolean connected = false;
@@ -517,7 +655,7 @@ public class BrassDiverEntity extends Monster {
 
     /** Fires the hook; the chain and pull are handled after a real collision. */
     private void performHarpoon(LivingEntity target) {
-        if (this.isChaining()
+        if (target instanceof BrassDiverEntity || this.isChaining()
                 || this.entityData.get(DATA_CHAIN_PROJECTILE_ID) >= 0
                 || this.distanceTo(target) > 18.0D || !this.hasLineOfSight(target)) {
             return;
@@ -542,7 +680,7 @@ public class BrassDiverEntity extends Monster {
         List<LivingEntity> victims = this.level.getEntitiesOfClass(
                 LivingEntity.class,
                 area,
-                entity -> entity != this && entity.isAlive() && !(entity instanceof BrassDiverEntity)
+                this::canHarm
         );
         boolean connected = false;
         for (LivingEntity victim : victims) {
@@ -603,6 +741,64 @@ public class BrassDiverEntity extends Monster {
         serverLevel.sendParticles(ParticleTypes.CLOUD,
                 this.getX(), this.getY() + 0.8D, this.getZ(),
                 28, 2.8D, 0.35D, 2.8D, 0.04D);
+    }
+
+    @SubscribeEvent
+    public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || event.player.level.isClientSide) {
+            return;
+        }
+        Player player = event.player;
+        boolean running = player.isSprinting() && !player.isCrouching();
+        boolean jumping = running && !player.onGround && player.getDeltaMovement().y > 0.0D;
+        if ((running || jumping) && player.level instanceof ServerLevel) {
+            emitNoise((ServerLevel) player.level,
+                    player.getX(), player.getY(), player.getZ());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
+        if (event.getLevel() instanceof ServerLevel) {
+            BlockPos pos = event.getPos();
+            emitNoise((ServerLevel) event.getLevel(),
+                    pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onBlockBreak(BlockEvent.BreakEvent event) {
+        emitBlockNoise(event);
+    }
+
+    @SubscribeEvent
+    public static void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
+        emitBlockNoise(event);
+    }
+
+    private static void emitBlockNoise(BlockEvent event) {
+        if (event.isCanceled() || !(event.getLevel() instanceof ServerLevel)) {
+            return;
+        }
+        BlockPos pos = event.getPos();
+        emitNoise((ServerLevel) event.getLevel(),
+                pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D);
+    }
+
+    private static void emitNoise(ServerLevel level, double x, double y, double z) {
+        Vec3 noise = new Vec3(x, y, z);
+        AABB area = new AABB(
+                x - NOISE_RADIUS, y - NOISE_RADIUS, z - NOISE_RADIUS,
+                x + NOISE_RADIUS, y + NOISE_RADIUS, z + NOISE_RADIUS
+        );
+        for (BrassDiverEntity diver : level.getEntitiesOfClass(BrassDiverEntity.class, area)) {
+            if (diver.getTarget() == null && diver.isAlive()
+                    && diver.distanceToSqr(x, y, z) <= NOISE_RADIUS * NOISE_RADIUS) {
+                // Only investigate the saved position. Never setTarget(player),
+                // so a noise behind a wall cannot become direct aggro.
+                diver.hearNoise(noise);
+            }
+        }
     }
 
     @Override

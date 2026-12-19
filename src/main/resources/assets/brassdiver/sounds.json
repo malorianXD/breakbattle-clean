@@ -6,6 +6,29 @@
       { "name": "brassdiver:brass_diver/ambient", "volume": 0.72 }
     ]
   },
+  "brass_diver.idle_breath": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.idle_breath",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/ambient", "volume": 1.0 }
+    ]
+  },
+  "brass_diver.heavy_step": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.heavy_step",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/step", "volume": 1.0 },
+      { "name": "brassdiver:brass_diver/step_1", "volume": 1.0 },
+      { "name": "brassdiver:brass_diver/valve", "volume": 0.55 }
+    ]
+  },
+  "brass_diver.noise": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.noise",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/ambient", "volume": 0.45 }
+    ]
+  },
   "brass_diver.hurt": {
     "category": "hostile",
     "subtitle": "subtitles.brassdiver.brass_diver.hurt",

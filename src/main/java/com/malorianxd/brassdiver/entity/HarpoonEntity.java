@@ -44,6 +44,9 @@ public class HarpoonEntity extends Projectile {
 
     @Override
     protected boolean canHitEntity(Entity entity) {
+        if (this.getOwner() instanceof BrassDiverEntity && entity instanceof BrassDiverEntity) {
+            return false;
+        }
         return super.canHitEntity(entity)
                 && entity instanceof LivingEntity
                 && entity != this.getOwner()
@@ -113,6 +116,10 @@ public class HarpoonEntity extends Projectile {
         }
         BrassDiverEntity diver = (BrassDiverEntity) this.getOwner();
         LivingEntity target = (LivingEntity) entity;
+        if (target instanceof BrassDiverEntity) {
+            this.breakHook();
+            return;
+        }
 
         // Full physical damage goes through the normal hurt/armor path. A
         // weakened target can therefore be killed; no health floor or execution

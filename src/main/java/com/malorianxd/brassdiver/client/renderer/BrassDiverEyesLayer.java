@@ -8,7 +8,7 @@ import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.EyesLayer;
 import net.minecraft.resources.ResourceLocation;
 
-/** Full-bright but deliberately dim visor emission; all other atlas texels are transparent. */
+/** Full-bright narrow indicator only; the glass and all other atlas texels are transparent. */
 public final class BrassDiverEyesLayer extends EyesLayer<BrassDiverEntity, BrassDiverModel> {
     private static final ResourceLocation TEXTURE = new ResourceLocation(
             BrassDiverMod.MOD_ID, "textures/entity/brass_diver_eyes.png"

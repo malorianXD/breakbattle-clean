@@ -7,6 +7,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
@@ -41,7 +42,12 @@ public class HarpoonRenderer extends EntityRenderer<HarpoonEntity> {
      */
     static Vec3 getEndpointPosition(Entity endpoint, float partialTick, boolean attached) {
         if (attached && endpoint instanceof LivingEntity) {
-            return endpoint.getBoundingBox().getCenter();
+            LivingEntity target = (LivingEntity) endpoint;
+            double x = Mth.lerp(partialTick, target.xo, target.getX());
+            double y = Mth.lerp(partialTick, target.yo, target.getY())
+                    + target.getBbHeight() * 0.65D;
+            double z = Mth.lerp(partialTick, target.zo, target.getZ());
+            return new Vec3(x, y, z);
         }
         return endpoint.getPosition(partialTick);
     }

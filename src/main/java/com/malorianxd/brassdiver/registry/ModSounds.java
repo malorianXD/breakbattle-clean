@@ -12,6 +12,9 @@ public final class ModSounds {
             DeferredRegister.create(ForgeRegistries.SOUND_EVENTS, BrassDiverMod.MOD_ID);
 
     public static final RegistryObject<SoundEvent> AMBIENT = register("brass_diver.ambient");
+    public static final RegistryObject<SoundEvent> IDLE_BREATH = register("brass_diver.idle_breath");
+    public static final RegistryObject<SoundEvent> HEAVY_STEP = register("brass_diver.heavy_step");
+    public static final RegistryObject<SoundEvent> NOISE = register("brass_diver.noise");
     public static final RegistryObject<SoundEvent> HURT = register("brass_diver.hurt");
     public static final RegistryObject<SoundEvent> DEATH = register("brass_diver.death");
     public static final RegistryObject<SoundEvent> STEP = register("brass_diver.step");

@@ -47,7 +47,6 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
     private static final int STEEL_U = 0;
     private static final int STEEL_V = 192;
     private static final float DEG_TO_RAD = (float) Math.PI / 180.0F;
-    private static final CubeDeformation OVERLAY = new CubeDeformation(0.15F);
     private static final float REST_BODY_LEAN = 0.14F;
     private static final float REST_HELMET_COMPENSATION = -0.12F;
     private static final float REST_LEG_ANGLE = -0.09F;
@@ -115,27 +114,29 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         MeshDefinition mesh = new MeshDefinition();
         PartDefinition root = mesh.getRoot();
 
+        // Only actual contact planes are separated here. In particular the
+        // belt/buckle/inset have explicit 0.1F gaps, not a shared overlay.
         PartDefinition body = root.addOrReplaceChild("body", CubeListBuilder.create()
                 .texOffs(SUIT_U, SUIT_V).addBox(-10.0F, -20.0F, -6.0F, 20.0F, 20.0F, 12.0F)
-                .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-8.5F, -18.0F, -7.0F, 17.0F, 12.0F, 1.0F, OVERLAY)
+                .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-8.5F, -18.0F, -7.1F, 17.0F, 12.0F, 1.0F)
                 .texOffs(BRASS_U, BRASS_V).addBox(-11.0F, -22.0F, -8.0F, 22.0F, 3.0F, 16.0F)
-                .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-0.6F, -18.0F, -7.6F, 1.2F, 12.0F, 0.8F, OVERLAY)
-                .texOffs(LEATHER_U, LEATHER_V).addBox(-11.0F, -6.0F, -7.0F, 22.0F, 4.0F, 14.0F, OVERLAY)
-                .texOffs(BRASS_U, BRASS_V).addBox(-3.0F, -6.2F, -8.0F, 6.0F, 4.4F, 1.2F, OVERLAY)
-                .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-1.0F, -5.2F, -8.8F, 2.0F, 2.0F, 0.8F, OVERLAY)
-                .texOffs(LEATHER_U, LEATHER_V).addBox(7.0F, -5.0F, -8.0F, 4.0F, 6.0F, 3.0F, OVERLAY)
-                .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-7.0F, -18.0F, 6.0F, 14.0F, 15.0F, 4.0F, OVERLAY)
-                .texOffs(BRASS_U, BRASS_V).addBox(-6.0F, -17.0F, 10.0F, 4.0F, 13.0F, 3.0F, OVERLAY)
-                .texOffs(BRASS_U, BRASS_V).addBox(2.0F, -17.0F, 10.0F, 4.0F, 13.0F, 3.0F, OVERLAY),
+                .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-0.6F, -18.0F, -7.6F, 1.2F, 12.0F, 0.8F)
+                .texOffs(LEATHER_U, LEATHER_V).addBox(-11.0F, -6.0F, -7.1F, 22.0F, 4.0F, 14.2F)
+                .texOffs(BRASS_U, BRASS_V).addBox(-3.0F, -6.2F, -8.0F, 6.0F, 4.4F, 0.8F)
+                .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-1.0F, -5.2F, -8.9F, 2.0F, 2.0F, 0.8F)
+                .texOffs(LEATHER_U, LEATHER_V).addBox(7.0F, -5.0F, -8.0F, 4.0F, 6.0F, 1.8F)
+                .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-7.0F, -18.0F, 6.1F, 14.0F, 15.0F, 3.9F)
+                .texOffs(BRASS_U, BRASS_V).addBox(-6.0F, -17.0F, 10.1F, 4.0F, 13.0F, 3.0F)
+                .texOffs(BRASS_U, BRASS_V).addBox(2.0F, -17.0F, 10.1F, 4.0F, 13.0F, 3.0F),
                 PartPose.offset(0.0F, 0.0F, 0.0F));
 
         // A diagonal chest strap and its buckle are separate geometry, not a
-        // painted-on humanoid texture. The deformation keeps their faces off
-        // the underlying chest and belt planes.
+        // painted-on humanoid texture. Their explicit Z offset keeps the faces
+        // off the underlying chest and belt planes without a global overlay.
         body.addOrReplaceChild("chest_strap", CubeListBuilder.create()
-                        .texOffs(LEATHER_U, LEATHER_V).addBox(-1.0F, -10.0F, -0.6F, 2.0F, 20.0F, 1.2F, OVERLAY)
-                        .texOffs(BRASS_U, BRASS_V).addBox(-1.8F, -1.0F, -1.0F, 3.6F, 3.0F, 1.8F, OVERLAY),
-                PartPose.offsetAndRotation(0.0F, -10.0F, -7.4F, 0.0F, 0.0F, 0.52F));
+                        .texOffs(LEATHER_U, LEATHER_V).addBox(-1.0F, -10.0F, -0.6F, 2.0F, 20.0F, 1.2F)
+                        .texOffs(BRASS_U, BRASS_V).addBox(-1.8F, -1.0F, -1.0F, 3.6F, 3.0F, 1.8F),
+                PartPose.offsetAndRotation(0.0F, -10.0F, -7.55F, 0.0F, 0.0F, 0.52F));
 
         addHelmet(body);
         addArms(body);
@@ -212,29 +213,31 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
     private static void addArm(PartDefinition body, String armName, String elbowName,
                                float x, boolean withSpool) {
         PartDefinition arm = body.addOrReplaceChild(armName, CubeListBuilder.create()
-                        .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-5.0F, -1.0F, -5.0F, 10.0F, 4.0F, 10.0F, OVERLAY)
+                        .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-5.0F, -1.0F, -5.0F, 10.0F, 4.0F, 10.0F)
                         .texOffs(SUIT_U, SUIT_V).addBox(-4.0F, 0.0F, -4.0F, 8.0F, 11.0F, 8.0F)
-                        .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-4.1F, 9.8F, -4.1F, 8.2F, 1.2F, 8.2F, OVERLAY),
+                        .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-4.1F, 9.8F, -4.1F, 8.2F, 1.2F, 8.2F),
                 PartPose.offset(x, -17.0F, 0.0F));
 
         // The elbow starts at y=11. Cuffs, hands and the spool now inherit
-        // this joint instead of being rigidly attached to the shoulder.
+        // this joint instead of being rigidly attached to the shoulder. The
+        // lower dark suit is 0.1F narrower than the upper suit; only the BRASS
+        // cuff receives the targeted 0.15F deformation.
         PartDefinition elbow = arm.addOrReplaceChild(elbowName, CubeListBuilder.create()
                         .texOffs(DARK_SUIT_U, DARK_SUIT_V).addBox(-4.0F, 0.0F, -4.0F, 8.0F, 11.0F, 8.0F)
-                        .texOffs(SUIT_U, SUIT_V).addBox(-4.1F, 1.0F, -4.1F, 8.2F, 6.5F, 8.2F, OVERLAY)
-                        .texOffs(BRASS_U, BRASS_V).addBox(-4.5F, 8.0F, -4.5F, 9.0F, 3.0F, 9.0F, OVERLAY)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-3.5F, 11.0F, -3.5F, 7.0F, 4.0F, 7.0F, OVERLAY),
+                        .texOffs(SUIT_U, SUIT_V).addBox(-4.1F, 1.0F, -4.1F, 8.2F, 6.5F, 8.2F)
+                        .texOffs(BRASS_U, BRASS_V).addBox(-4.5F, 8.0F, -4.5F, 9.0F, 3.0F, 9.0F, new CubeDeformation(0.15F))
+                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-3.5F, 11.0F, -3.5F, 7.0F, 4.0F, 7.0F),
                 PartPose.offset(0.0F, 11.0F, 0.0F));
 
         if (withSpool) {
             // Old arm-space y=18 becomes elbow-space y=7 after the split.
             elbow.addOrReplaceChild("harpoon", CubeListBuilder.create()
-                            .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-4.5F, -5.0F, -4.5F, 9.0F, 11.0F, 9.0F, OVERLAY)
-                            .texOffs(STEEL_U, STEEL_V).addBox(-5.0F, -3.0F, -5.0F, 10.0F, 2.0F, 10.0F, OVERLAY)
-                            .texOffs(STEEL_U, STEEL_V).addBox(-5.0F, 3.0F, -5.0F, 10.0F, 2.0F, 10.0F, OVERLAY)
-                            .texOffs(BRASS_U, BRASS_V).addBox(-3.0F, -6.0F, -3.0F, 6.0F, 2.0F, 6.0F, OVERLAY)
-                            .texOffs(LEATHER_U, LEATHER_V).addBox(-2.0F, -2.0F, -6.0F, 4.0F, 7.0F, 2.0F, OVERLAY)
-                            .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-2.5F, 6.0F, -2.5F, 5.0F, 4.0F, 5.0F, OVERLAY),
+                            .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-4.5F, -5.0F, -4.5F, 9.0F, 11.0F, 9.0F)
+                            .texOffs(STEEL_U, STEEL_V).addBox(-5.0F, -3.0F, -5.0F, 10.0F, 2.0F, 10.0F)
+                            .texOffs(STEEL_U, STEEL_V).addBox(-5.0F, 3.0F, -5.0F, 10.0F, 2.0F, 10.0F)
+                            .texOffs(BRASS_U, BRASS_V).addBox(-3.0F, -6.0F, -3.0F, 6.0F, 2.0F, 6.0F)
+                            .texOffs(LEATHER_U, LEATHER_V).addBox(-2.0F, -2.0F, -6.0F, 4.0F, 7.0F, 2.0F)
+                            .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-2.5F, 6.1F, -2.5F, 5.0F, 4.0F, 5.0F),
                     PartPose.offset(0.0F, 7.0F, -5.0F));
         }
     }
@@ -248,16 +251,16 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
                                String footName, float x) {
         PartDefinition leg = root.addOrReplaceChild(legName, CubeListBuilder.create()
                         .texOffs(SUIT_U, SUIT_V).addBox(-4.5F, 0.0F, -5.0F, 9.0F, 12.0F, 10.0F)
-                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.8F, 4.0F, -5.5F, 9.6F, 1.5F, 11.0F, OVERLAY)
-                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.0F, 9.0F, -6.0F, 8.0F, 3.0F, 1.2F, OVERLAY)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.1F, 10.5F, -6.1F, 10.2F, 1.7F, 12.2F, OVERLAY),
+                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.8F, 4.0F, -5.5F, 9.6F, 1.5F, 11.0F)
+                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.0F, 9.0F, -6.0F, 8.0F, 3.0F, 1.2F)
+                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.1F, 10.5F, -6.1F, 10.2F, 1.7F, 12.2F),
                 PartPose.offset(x, 0.0F, 0.0F));
 
         // Root-space y=12–18 is the shin. Only six pixels remain here after
         // moving the heavy boot into its own child at root-space y=18.
         PartDefinition knee = leg.addOrReplaceChild(kneeName, CubeListBuilder.create()
                         .texOffs(SUIT_U, SUIT_V).addBox(-4.5F, 0.0F, -5.0F, 9.0F, 6.0F, 10.0F)
-                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.0F, 0.0F, -6.0F, 8.0F, 4.0F, 1.2F, OVERLAY),
+                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.0F, 0.0F, -6.0F, 8.0F, 4.0F, 1.2F),
                 PartPose.offset(0.0F, 12.0F, 0.0F));
 
         // Root-space y=18–24 is now a real foot bone. The upper boot ends at
@@ -265,7 +268,7 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         // faces are not coplanar, and the visible sole ends exactly at local 6.
         knee.addOrReplaceChild(footName, CubeListBuilder.create()
                         .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.0F, 0.0F, -6.0F, 10.0F, 5.85F, 12.0F)
-                        .texOffs(BRASS_U, BRASS_V).addBox(-5.0F, 2.0F, -9.0F, 10.0F, 3.0F, 4.0F, OVERLAY)
+                        .texOffs(BRASS_U, BRASS_V).addBox(-5.1F, 2.0F, -9.0F, 10.2F, 3.0F, 4.0F)
                         .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.15F, 5.7F, -9.15F, 10.3F, 0.3F, 13.3F),
                 PartPose.offset(0.0F, 6.0F, 0.0F));
     }
