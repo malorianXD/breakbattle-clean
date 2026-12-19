@@ -4,14 +4,20 @@ import com.malorianxd.brassdiver.BrassDiverMod;
 import com.malorianxd.brassdiver.entity.BrassDiverEntity;
 import com.malorianxd.brassdiver.entity.HarpoonEntity;
 import com.malorianxd.brassdiver.registry.ModEntities;
+import com.malorianxd.brassdiver.spawner.BrassDiverDirectorSpawner;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.IronGolem;
@@ -20,6 +26,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.PositionalRandomFactory;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
@@ -30,7 +39,10 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Server-side checks for the real entity, chain projectile and walk cycle. */
@@ -77,7 +89,7 @@ public final class BrassDiverGameTests {
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 160)
-    public static void chainProjectileAttachesWithoutExecuting(GameTestHelper helper) {
+    public static void chainProjectileAttachesWithPhysicalDamage(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
         IronGolem target = target(helper, new BlockPos(17, 2, 7));
         float before = target.getHealth();
@@ -107,7 +119,8 @@ public final class BrassDiverGameTests {
             }
             float damage = before - target.getHealth();
             if (!target.isAlive() || damage <= 0.0F || damage > BrassDiverEntity.CHAIN_DAMAGE + 0.01F) {
-                helper.fail("Chain damage was lethal or greater than " + BrassDiverEntity.CHAIN_DAMAGE, target);
+                helper.fail("Healthy-target chain damage was outside the physical range, max "
+                        + BrassDiverEntity.CHAIN_DAMAGE, target);
             }
             if (target.hasEffect(MobEffects.MOVEMENT_SLOWDOWN) || target.hasEffect(MobEffects.WEAKNESS)) {
                 helper.fail("The chain retained the old arrow debuffs", target);
@@ -116,22 +129,49 @@ public final class BrassDiverGameTests {
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 160)
-    public static void chainCannotExecuteWeakenedTarget(GameTestHelper helper) {
+    public static void chainCanExecuteWeakenedTarget(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
         IronGolem target = target(helper, new BlockPos(17, 2, 7));
         target.setHealth(1.0F);
         try {
             invoke(diver, "performHarpoon", new Class<?>[]{LivingEntity.class}, target);
         } catch (ReflectiveOperationException exception) {
-            helper.fail("Could not invoke chain hook: " + exception, diver);
+            helper.fail("Could not invoke lethal chain hook: " + exception, diver);
             return;
         }
         helper.succeedWhen(() -> {
-            if (diver.getChainTarget() != target) {
-                helper.fail("The weakened target was not hooked", diver);
+            if (target.isAlive()) {
+                helper.fail("Full physical chain damage did not kill the weakened target", diver);
             }
-            if (!target.isAlive() || target.getHealth() < 1.0F) {
-                helper.fail("The chain executed a weakened target", target);
+            if (diver.isChaining()) {
+                helper.fail("A dead target remained attached to the chain", diver);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 160)
+    public static void chainDamageIsReducedByArmor(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 7));
+        target.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.NETHERITE_CHESTPLATE));
+        float before = target.getHealth();
+        try {
+            invoke(diver, "performHarpoon", new Class<?>[]{LivingEntity.class}, target);
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not invoke armored chain hook: " + exception, diver);
+            return;
+        }
+        helper.succeedWhen(() -> {
+            float damage = before - target.getHealth();
+            if (damage <= 0.0F) {
+                helper.fail("The armored target did not receive chain damage", target);
+            }
+            if (damage >= BrassDiverEntity.CHAIN_DAMAGE) {
+                helper.fail("Armor did not reduce the base chain damage of "
+                        + BrassDiverEntity.CHAIN_DAMAGE, target);
+            }
+            if (diver.getChainTarget() != target) {
+                helper.fail("The surviving armored target was not hooked", diver);
             }
         });
     }
@@ -347,6 +387,152 @@ public final class BrassDiverGameTests {
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void directorTimerWeatherAndViewRules(GameTestHelper helper) {
+        RandomSource random = RandomSource.create(991737L);
+        for (int i = 0; i < 2048; i++) {
+            int delay = BrassDiverDirectorSpawner.nextSpawnDelay(random);
+            if (!check(helper, delay >= BrassDiverDirectorSpawner.MIN_SPAWN_INTERVAL_TICKS
+                            && delay <= BrassDiverDirectorSpawner.MAX_SPAWN_INTERVAL_TICKS,
+                    "Director interval outside 3600–8400 ticks: " + delay, null)) {
+                return;
+            }
+        }
+
+        float clearDay = BrassDiverDirectorSpawner.spawnChance(false, false, false);
+        float night = BrassDiverDirectorSpawner.spawnChance(true, false, false);
+        float rain = BrassDiverDirectorSpawner.spawnChance(false, true, false);
+        float storm = BrassDiverDirectorSpawner.spawnChance(false, true, true);
+        if (!check(helper, Math.abs(clearDay - 0.15F) < 1.0E-6F
+                        && night > clearDay && rain > clearDay && storm >= rain,
+                "Night/rain/thunder did not increase the director spawn chance", null)) {
+            return;
+        }
+
+        Player player = helper.makeMockPlayer();
+        player.setPos(0.0D, 64.0D, 0.0D);
+        player.setXRot(0.0F);
+        player.setYRot(0.0F); // Vanilla yaw zero looks along +Z.
+        Vec3 eye = player.getEyePosition();
+        if (!check(helper, BrassDiverDirectorSpawner.isOutsideView(player, eye.add(0.0D, 0.0D, -10.0D)),
+                        "A point directly behind the player passed the view check", player)
+                || !check(helper, !BrassDiverDirectorSpawner.isOutsideView(player, eye.add(0.0D, 0.0D, 10.0D)),
+                        "A point directly in front of the player passed the view check", player)
+                || !check(helper, BrassDiverDirectorSpawner.isOutsideView(player, eye.add(10.0D, 0.0D, 0.0D)),
+                        "A perpendicular point with dot 0 did not pass the < 0.2 rule", player)) {
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void directorSpawnsOnlyOneHiddenDiver(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Difficulty previousDifficulty = level.getDifficulty();
+        level.getServer().setDifficulty(Difficulty.NORMAL, false);
+        Player player = helper.makeMockPlayer();
+        BlockPos playerPos = helper.absolutePos(DIVER_POS);
+        player.setPos(playerPos.getX() + 0.5D, playerPos.getY(), playerPos.getZ() + 0.5D);
+        player.setXRot(0.0F);
+        player.setYRot(90.0F); // Look along -X; the deterministic candidate is at +X.
+
+        int candidateX = Mth.floor(player.getX() + BrassDiverDirectorSpawner.MIN_SPAWN_DISTANCE);
+        int candidateZ = Mth.floor(player.getZ());
+        BlockPos column = new BlockPos(candidateX, 0, candidateZ);
+        int feetY = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, column).getY();
+        Map<BlockPos, BlockState> originalBlocks = new HashMap<>();
+        List<BrassDiverEntity> before = livingDivers(level);
+        try {
+            // Build and clear a 5x5 platform so the diver's full width and four
+            // vertical blocks fit. Everything outside the template is restored.
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    int x = candidateX + dx;
+                    int z = candidateZ + dz;
+                    setWorldBlock(level, new BlockPos(x, feetY - 1, z),
+                            Blocks.STONE.defaultBlockState(), originalBlocks);
+                    for (int y = 0; y <= BrassDiverDirectorSpawner.REQUIRED_CLEARANCE_BLOCKS; y++) {
+                        setWorldBlock(level, new BlockPos(x, feetY + y, z),
+                                Blocks.AIR.defaultBlockState(), originalBlocks);
+                    }
+                }
+            }
+
+            BlockPos expected = new BlockPos(candidateX, feetY, candidateZ);
+            BlockPos found = BrassDiverDirectorSpawner.findSpawnPosition(level, player, new FixedRandom());
+            if (!check(helper, expected.equals(found),
+                    "Director did not select the deterministic hidden surface: " + found, player)) {
+                return;
+            }
+            double distance = Math.hypot(found.getX() + 0.5D - player.getX(),
+                    found.getZ() + 0.5D - player.getZ());
+            if (!check(helper, distance >= BrassDiverDirectorSpawner.MIN_SPAWN_DISTANCE
+                            && distance <= BrassDiverDirectorSpawner.MAX_SPAWN_DISTANCE,
+                    "Director spawn distance outside 25–45 blocks: " + distance, player)
+                    || !check(helper, BrassDiverDirectorSpawner.isOutsideView(player, Vec3.atCenterOf(found)),
+                            "Director selected a point inside the player's view cone", player)
+                    || !check(helper, BrassDiverDirectorSpawner.hasClearance(level, found),
+                            "Director selected a point without four clear blocks", player)) {
+                return;
+            }
+
+            boolean spawned = BrassDiverDirectorSpawner.trySpawnForPlayer(level, player, new FixedRandom());
+            BrassDiverEntity created = null;
+            for (BrassDiverEntity diver : livingDivers(level)) {
+                if (!before.contains(diver)) {
+                    created = diver;
+                    break;
+                }
+            }
+            if (!check(helper, spawned && created != null,
+                    "Director did not spawn the validated hidden diver", player)) {
+                return;
+            }
+            Vec3 expectedCenter = new Vec3(expected.getX() + 0.5D, expected.getY(), expected.getZ() + 0.5D);
+            if (!check(helper, created.isPersistenceRequired(),
+                    "Director spawned diver can despawn and permit duplicates", created)
+                    || !check(helper, created.distanceToSqr(expectedCenter) < 1.0E-6D,
+                            "Director diver spawned at the wrong position", created)) {
+                return;
+            }
+
+            created.setPos(player.getX() + 119.0D, player.getY(), player.getZ());
+            if (!check(helper, BrassDiverDirectorSpawner.hasLivingDiverWithin(
+                            level, player, BrassDiverDirectorSpawner.UNIQUE_RADIUS),
+                    "A living diver at 119 blocks was not detected", created)) {
+                return;
+            }
+            created.setPos(player.getX() + 121.0D, player.getY(), player.getZ());
+            if (!check(helper, !BrassDiverDirectorSpawner.hasLivingDiverWithin(
+                            level, player, BrassDiverDirectorSpawner.UNIQUE_RADIUS),
+                    "The 120-block radius check included a diver at 121 blocks", created)
+                    || !check(helper, BrassDiverDirectorSpawner.hasLivingDiver(level),
+                            "The server-wide loaded-entity uniqueness check missed a diver", created)) {
+                return;
+            }
+
+            int count = livingDivers(level).size();
+            if (!check(helper, !BrassDiverDirectorSpawner.trySpawnForPlayer(
+                            level, player, new FixedRandom()),
+                    "Director spawned a second pursuer", created)
+                    || !check(helper, livingDivers(level).size() == count,
+                            "The duplicate attempt changed the living diver count", created)) {
+                return;
+            }
+        } finally {
+            for (BrassDiverEntity diver : livingDivers(level)) {
+                if (!before.contains(diver)) {
+                    diver.discard();
+                }
+            }
+            for (Map.Entry<BlockPos, BlockState> entry : originalBlocks.entrySet()) {
+                level.setBlock(entry.getKey(), entry.getValue(), 3);
+            }
+            level.getServer().setDifficulty(previousDifficulty, false);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
     public static void pressureBurstDamage(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
         IronGolem target = target(helper, new BlockPos(17, 2, 19));
@@ -449,6 +635,22 @@ public final class BrassDiverGameTests {
         return count;
     }
 
+    private static List<BrassDiverEntity> livingDivers(ServerLevel level) {
+        List<BrassDiverEntity> divers = new ArrayList<>();
+        for (Entity entity : level.getAllEntities()) {
+            if (entity instanceof BrassDiverEntity && entity.isAlive()) {
+                divers.add((BrassDiverEntity) entity);
+            }
+        }
+        return divers;
+    }
+
+    private static void setWorldBlock(ServerLevel level, BlockPos pos, BlockState state,
+                                      Map<BlockPos, BlockState> originalBlocks) {
+        originalBlocks.putIfAbsent(pos, level.getBlockState(pos));
+        level.setBlock(pos, state, 3);
+    }
+
     private static IronGolem target(GameTestHelper helper, BlockPos pos) {
         IronGolem target = helper.spawnWithNoFreeWill(EntityType.IRON_GOLEM, pos);
         // 1.19.2 clamps MAX_HEALTH to 1024; 1000 is enough for every attack check.
@@ -459,7 +661,11 @@ public final class BrassDiverGameTests {
 
     private static boolean check(GameTestHelper helper, boolean condition, String message, Entity entity) {
         if (!condition) {
-            helper.fail(message, entity);
+            if (entity == null) {
+                helper.fail(message);
+            } else {
+                helper.fail(message, entity);
+            }
             return false;
         }
         return true;
@@ -480,6 +686,61 @@ public final class BrassDiverGameTests {
         Field field = BrassDiverEntity.class.getDeclaredField(name);
         field.setAccessible(true);
         field.setInt(diver, value);
+    }
+
+    /** Stateless deterministic random: angle 0, distance offset 0, chance roll 0. */
+    private static final class FixedRandom implements RandomSource {
+        @Override
+        public RandomSource fork() {
+            return this;
+        }
+
+        @Override
+        public PositionalRandomFactory forkPositional() {
+            return null;
+        }
+
+        @Override
+        public void setSeed(long seed) {
+        }
+
+        @Override
+        public int nextInt() {
+            return 0;
+        }
+
+        @Override
+        public int nextInt(int bound) {
+            if (bound <= 0) {
+                throw new IllegalArgumentException("bound must be positive");
+            }
+            return 0;
+        }
+
+        @Override
+        public long nextLong() {
+            return 0L;
+        }
+
+        @Override
+        public boolean nextBoolean() {
+            return false;
+        }
+
+        @Override
+        public float nextFloat() {
+            return 0.0F;
+        }
+
+        @Override
+        public double nextDouble() {
+            return 0.0D;
+        }
+
+        @Override
+        public double nextGaussian() {
+            return 0.0D;
+        }
     }
 
     private BrassDiverGameTests() {

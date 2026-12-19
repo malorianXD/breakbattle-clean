@@ -1,14 +1,10 @@
 package com.malorianxd.brassdiver;
 
-import com.malorianxd.brassdiver.entity.BrassDiverEntity;
 import com.malorianxd.brassdiver.registry.ModEntities;
 import com.malorianxd.brassdiver.registry.ModItems;
 import com.malorianxd.brassdiver.registry.ModSounds;
-import net.minecraft.world.entity.SpawnPlacements;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
 @Mod(BrassDiverMod.MOD_ID)
@@ -20,15 +16,7 @@ public final class BrassDiverMod {
         ModEntities.ENTITIES.register(modBus);
         ModItems.ITEMS.register(modBus);
         ModSounds.SOUNDS.register(modBus);
-        modBus.addListener(this::commonSetup);
-    }
-
-    private void commonSetup(final FMLCommonSetupEvent event) {
-        event.enqueueWork(() -> SpawnPlacements.register(
-                ModEntities.BRASS_DIVER.get(),
-                SpawnPlacements.Type.ON_GROUND,
-                Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                BrassDiverEntity::checkSpawnRules
-        ));
+        // Deliberately no SpawnPlacements or biome modifier: the server-side
+        // Director Spawner is the only automatic source of Brass Divers.
     }
 }

@@ -48,6 +48,14 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
     private static final int STEEL_V = 192;
     private static final float DEG_TO_RAD = (float) Math.PI / 180.0F;
     private static final CubeDeformation OVERLAY = new CubeDeformation(0.15F);
+    private static final float REST_BODY_LEAN = 0.14F;
+    private static final float REST_HELMET_COMPENSATION = -0.12F;
+    private static final float REST_LEG_ANGLE = -0.09F;
+    private static final float REST_KNEE_ANGLE = 0.15F;
+    private static final float GROUND_Y = 24.0F;
+    private static final double THIGH_LENGTH = 12.0D;
+    private static final double SHIN_LENGTH = 6.0D;
+    private static final double FOOT_HEIGHT = 6.0D;
 
     private final ModelPart root;
     private final ModelPart body;
@@ -61,6 +69,8 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
     private final ModelPart rightLeg;
     private final ModelPart leftKnee;
     private final ModelPart rightKnee;
+    private final ModelPart leftFoot;
+    private final ModelPart rightFoot;
     private final ModelPart harpoon;
 
     public BrassDiverModel(ModelPart root) {
@@ -78,6 +88,8 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         this.rightLeg = root.getChild("right_leg");
         this.leftKnee = this.leftLeg.getChild("left_knee");
         this.rightKnee = this.rightLeg.getChild("right_knee");
+        this.leftFoot = this.leftKnee.getChild("left_foot");
+        this.rightFoot = this.rightKnee.getChild("right_foot");
         this.harpoon = this.rightElbow.getChild("harpoon");
     }
 
@@ -228,11 +240,12 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
     }
 
     private static void addLegs(PartDefinition root) {
-        addLeg(root, "left_leg", "left_knee", 5.5F);
-        addLeg(root, "right_leg", "right_knee", -5.5F);
+        addLeg(root, "left_leg", "left_knee", "left_foot", 5.5F);
+        addLeg(root, "right_leg", "right_knee", "right_foot", -5.5F);
     }
 
-    private static void addLeg(PartDefinition root, String legName, String kneeName, float x) {
+    private static void addLeg(PartDefinition root, String legName, String kneeName,
+                               String footName, float x) {
         PartDefinition leg = root.addOrReplaceChild(legName, CubeListBuilder.create()
                         .texOffs(SUIT_U, SUIT_V).addBox(-4.5F, 0.0F, -5.0F, 9.0F, 12.0F, 10.0F)
                         .texOffs(LEATHER_U, LEATHER_V).addBox(-4.8F, 4.0F, -5.5F, 9.6F, 1.5F, 11.0F, OVERLAY)
@@ -240,15 +253,21 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
                         .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.1F, 10.5F, -6.1F, 10.2F, 1.7F, 12.2F, OVERLAY),
                 PartPose.offset(x, 0.0F, 0.0F));
 
-        // The knee starts at y=12. The old lower-leg boxes are shifted by
-        // -12, preserving the original boot silhouette and overall height.
-        leg.addOrReplaceChild(kneeName, CubeListBuilder.create()
-                        .texOffs(SUIT_U, SUIT_V).addBox(-4.5F, 0.0F, -5.0F, 9.0F, 12.0F, 10.0F)
-                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.0F, 0.0F, -6.0F, 8.0F, 4.0F, 1.2F, OVERLAY)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.0F, 6.0F, -6.0F, 10.0F, 6.0F, 12.0F, OVERLAY)
-                        .texOffs(BRASS_U, BRASS_V).addBox(-5.0F, 8.0F, -9.0F, 10.0F, 3.0F, 4.0F, OVERLAY)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.0F, 11.0F, -9.0F, 10.0F, 1.0F, 13.0F, OVERLAY),
+        // Root-space y=12–18 is the shin. Only six pixels remain here after
+        // moving the heavy boot into its own child at root-space y=18.
+        PartDefinition knee = leg.addOrReplaceChild(kneeName, CubeListBuilder.create()
+                        .texOffs(SUIT_U, SUIT_V).addBox(-4.5F, 0.0F, -5.0F, 9.0F, 6.0F, 10.0F)
+                        .texOffs(LEATHER_U, LEATHER_V).addBox(-4.0F, 0.0F, -6.0F, 8.0F, 4.0F, 1.2F, OVERLAY),
                 PartPose.offset(0.0F, 12.0F, 0.0F));
+
+        // Root-space y=18–24 is now a real foot bone. The upper boot ends at
+        // 5.85 and the slightly wider sole occupies 5.7–6.0: their outer bottom
+        // faces are not coplanar, and the visible sole ends exactly at local 6.
+        knee.addOrReplaceChild(footName, CubeListBuilder.create()
+                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.0F, 0.0F, -6.0F, 10.0F, 5.85F, 12.0F)
+                        .texOffs(BRASS_U, BRASS_V).addBox(-5.0F, 2.0F, -9.0F, 10.0F, 3.0F, 4.0F, OVERLAY)
+                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-5.15F, 5.7F, -9.15F, 10.3F, 0.3F, 13.3F),
+                PartPose.offset(0.0F, 6.0F, 0.0F));
     }
 
     @Override
@@ -264,19 +283,34 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         float attackProgress = entity.getAttackProgress(ageInTicks);
         BrassDiverEntity.AttackType attack = entity.getAttackType();
 
-        this.root.y = idle * 0.14F + Math.abs(Mth.sin(phase)) * 0.26F * walk;
-        this.body.xRot = idle * 0.018F;
+        this.body.xRot = REST_BODY_LEAN;
         this.body.zRot = stride * 0.025F * walk;
         this.helmet.yRot = netHeadYaw * DEG_TO_RAD * 0.72F;
-        this.helmet.xRot = headPitch * DEG_TO_RAD * 0.58F + idle * 0.018F;
+        this.helmet.xRot = REST_HELMET_COMPENSATION + headPitch * DEG_TO_RAD * 0.58F;
         this.valve.yRot = ageInTicks * 0.025F;
 
-        this.leftLeg.xRot = stride * 0.58F * walk;
-        this.rightLeg.xRot = -stride * 0.58F * walk;
-        // A permanent small bend keeps the giant from reading as a column;
-        // the lifting leg gets an additional bend during each stride.
-        this.leftKnee.xRot = 0.2F + Math.max(0.0F, -stride) * 0.62F * walk;
-        this.rightKnee.xRot = 0.2F + Math.max(0.0F, stride) * 0.62F * walk;
+        float leftLift = Math.max(0.0F, -stride) * walk;
+        float rightLift = Math.max(0.0F, stride) * walk;
+        this.leftLeg.xRot = REST_LEG_ANGLE + stride * 0.58F * walk;
+        this.rightLeg.xRot = REST_LEG_ANGLE - stride * 0.58F * walk;
+        this.leftKnee.xRot = REST_KNEE_ANGLE + leftLift * 0.62F;
+        this.rightKnee.xRot = REST_KNEE_ANGLE + rightLift * 0.62F;
+
+        // Cancellation keeps the supporting sole flat. Only the lifting foot
+        // receives an additional toe tilt; at rest both lifts are exactly zero.
+        this.leftFoot.xRot = -(this.leftLeg.xRot + this.leftKnee.xRot);
+        this.rightFoot.xRot = -(this.rightLeg.xRot + this.rightKnee.xRot);
+        this.leftFoot.xRot += leftLift * 0.28F;
+        this.rightFoot.xRot += rightLift * 0.28F;
+
+        // Forward kinematics for 12-pixel thigh + 6-pixel shin + 6-pixel foot.
+        // The lower sole defines the ground contact, preventing both sinking
+        // and hovering instead of adding an arbitrary vertical bob to root.y.
+        this.root.y = Math.min(
+                groundOffset(this.leftLeg, this.leftKnee, this.leftFoot),
+                groundOffset(this.rightLeg, this.rightKnee, this.rightFoot)
+        );
+
         this.leftArm.xRot = -stride * 0.32F * walk + idle * 0.025F;
         this.rightArm.xRot = stride * 0.32F * walk - idle * 0.025F;
         this.leftArm.zRot = -0.08F;
@@ -399,9 +433,25 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         this.rightKnee.xRot = 0.0F;
         this.rightKnee.yRot = 0.0F;
         this.rightKnee.zRot = 0.0F;
+        this.leftFoot.xRot = 0.0F;
+        this.leftFoot.yRot = 0.0F;
+        this.leftFoot.zRot = 0.0F;
+        this.rightFoot.xRot = 0.0F;
+        this.rightFoot.yRot = 0.0F;
+        this.rightFoot.zRot = 0.0F;
         this.harpoon.xRot = 0.0F;
         this.harpoon.yRot = 0.0F;
         this.harpoon.zRot = 0.0F;
+    }
+
+    private static float groundOffset(ModelPart leg, ModelPart knee, ModelPart foot) {
+        double thighAngle = leg.xRot;
+        double shinAngle = thighAngle + knee.xRot;
+        double footAngle = shinAngle + foot.xRot;
+        double soleY = THIGH_LENGTH * Math.cos(thighAngle)
+                + SHIN_LENGTH * Math.cos(shinAngle)
+                + FOOT_HEIGHT * Math.cos(footAngle);
+        return (float) (GROUND_Y - soleY);
     }
 
     private static float smooth(float start, float end, float value) {

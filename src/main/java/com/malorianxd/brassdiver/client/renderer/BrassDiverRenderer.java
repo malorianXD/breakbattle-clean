@@ -17,6 +17,7 @@ public class BrassDiverRenderer extends MobRenderer<BrassDiverEntity, BrassDiver
 
     public BrassDiverRenderer(EntityRendererProvider.Context context) {
         super(context, new BrassDiverModel(context.bakeLayer(BrassDiverModel.LAYER_LOCATION)), 1.05F);
+        this.addLayer(new BrassDiverEyesLayer(this));
         this.addLayer(new RenderLayer<BrassDiverEntity, BrassDiverModel>(this) {
             @Override
             public void render(PoseStack poseStack, MultiBufferSource bufferSource, int packedLight,

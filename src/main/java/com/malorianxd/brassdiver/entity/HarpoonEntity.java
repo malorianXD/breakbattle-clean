@@ -114,14 +114,11 @@ public class HarpoonEntity extends Projectile {
         BrassDiverEntity diver = (BrassDiverEntity) this.getOwner();
         LivingEntity target = (LivingEntity) entity;
 
-        // Seven base physical damage goes through the normal hurt/armor path.
-        // The health floor only preserves the earlier no-execution safeguard
-        // for an already weakened target; it does not bypass armor or resistances.
-        float damage = Math.min(BrassDiverEntity.CHAIN_DAMAGE,
-                Math.max(0.0F, target.getHealth() - 1.0F));
-        if (damage > 0.0F) {
-            target.hurt(DamageSource.indirectMobAttack(this, diver).setProjectile(), damage);
-        }
+        // Full physical damage goes through the normal hurt/armor path. A
+        // weakened target can therefore be killed; no health floor or execution
+        // safeguard is applied before the vanilla damage calculation.
+        target.hurt(DamageSource.indirectMobAttack(this, diver).setProjectile(),
+                BrassDiverEntity.CHAIN_DAMAGE);
         diver.clearChainProjectile(this);
         diver.attachChain(target);
         this.discard();

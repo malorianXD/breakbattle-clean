@@ -1,0 +1,274 @@
+package com.malorianxd.brassdiver.spawner;
+
+import com.malorianxd.brassdiver.BrassDiverMod;
+import com.malorianxd.brassdiver.entity.BrassDiverEntity;
+import com.malorianxd.brassdiver.registry.ModEntities;
+import com.malorianxd.brassdiver.registry.ModSounds;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.LogicalSide;
+import net.minecraftforge.fml.common.Mod;
+
+import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+/** Server-only, event-driven spawning; vanilla biome spawn lists are not used. */
+@Mod.EventBusSubscriber(modid = BrassDiverMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+public final class BrassDiverDirectorSpawner {
+    public static final int MIN_SPAWN_INTERVAL_TICKS = 3600;
+    public static final int MAX_SPAWN_INTERVAL_TICKS = 8400;
+    public static final double UNIQUE_RADIUS = 120.0D;
+    public static final double MIN_SPAWN_DISTANCE = 25.0D;
+    public static final double MAX_SPAWN_DISTANCE = 45.0D;
+    public static final int REQUIRED_CLEARANCE_BLOCKS = 4;
+    public static final double VIEW_DOT_LIMIT = 0.2D;
+
+    private static final int SPAWN_ATTEMPTS = 32;
+    private static final float CLEAR_DAY_CHANCE = 0.15F;
+    private static final float HUNT_SOUND_VOLUME = 3.0F;
+    private static final float HUNT_SOUND_PITCH = 0.42F;
+    private static final Map<ServerLevel, Integer> COUNTDOWNS = new WeakHashMap<>();
+
+    @SubscribeEvent
+    public static void onLevelTick(TickEvent.LevelTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || event.side != LogicalSide.SERVER
+                || !(event.level instanceof ServerLevel)) {
+            return;
+        }
+        ServerLevel level = (ServerLevel) event.level;
+        if (!level.dimension().equals(Level.OVERWORLD)) {
+            return;
+        }
+
+        Integer saved = COUNTDOWNS.get(level);
+        int remaining = (saved == null ? nextSpawnDelay(level.random) : saved) - 1;
+        if (remaining > 0) {
+            COUNTDOWNS.put(level, remaining);
+            return;
+        }
+
+        // A failed attempt also waits for a fresh 3–7 minute interval. This
+        // avoids turning an unsuitable location into an every-tick spawn loop.
+        COUNTDOWNS.put(level, nextSpawnDelay(level.random));
+        trySpawn(level, level.random);
+    }
+
+    public static int nextSpawnDelay(RandomSource random) {
+        return MIN_SPAWN_INTERVAL_TICKS + random.nextInt(
+                MAX_SPAWN_INTERVAL_TICKS - MIN_SPAWN_INTERVAL_TICKS + 1
+        );
+    }
+
+    /** Selects one real player in this dimension, then attempts one directed spawn. */
+    public static boolean trySpawn(ServerLevel level, RandomSource random) {
+        List<ServerPlayer> candidates = new ArrayList<>();
+        for (ServerPlayer player : level.players()) {
+            if (player.isAlive() && !player.isSpectator()) {
+                candidates.add(player);
+            }
+        }
+        if (candidates.isEmpty()) {
+            return false;
+        }
+        ServerPlayer player = candidates.get(random.nextInt(candidates.size()));
+        return trySpawnForPlayer(level, player, random);
+    }
+
+    /** Visible for GameTests; production callers normally use the player-selecting overload. */
+    public static boolean trySpawnForPlayer(ServerLevel level, Player player, RandomSource random) {
+        if (!player.isAlive() || player.isSpectator() || level.getDifficulty() == Difficulty.PEACEFUL) {
+            return false;
+        }
+        // The local radius check is intentional even though the server-wide
+        // loaded-entity check below is stronger: no director duplicate is ever
+        // created near the selected player, and only one loaded hunt exists.
+        if (hasLivingDiverWithin(level, player, UNIQUE_RADIUS) || hasLivingDiver(level)) {
+            return false;
+        }
+        if (!shouldAttemptSpawn(level, random)) {
+            return false;
+        }
+
+        BlockPos spawnPos = findSpawnPosition(level, player, random);
+        if (spawnPos == null) {
+            return false;
+        }
+
+        BrassDiverEntity diver = new BrassDiverEntity(ModEntities.BRASS_DIVER.get(), level);
+        diver.setPos(spawnPos.getX() + 0.5D, spawnPos.getY(), spawnPos.getZ() + 0.5D);
+        diver.setYRot(level.random.nextFloat() * 360.0F);
+        diver.finalizeSpawn(level, level.getCurrentDifficultyAt(spawnPos),
+                MobSpawnType.EVENT, null, null);
+        diver.setPersistenceRequired();
+        if (!level.addFreshEntity(diver)) {
+            return false;
+        }
+
+        diver.setTarget(player);
+        diver.getNavigation().moveTo(player, 1.0D);
+        playHuntSound(level, player, spawnPos);
+        return true;
+    }
+
+    /** Checks every loaded level so a second director hunt is not started elsewhere. */
+    public static boolean hasLivingDiver(ServerLevel level) {
+        MinecraftServer server = level.getServer();
+        if (server == null) {
+            return false;
+        }
+        for (ServerLevel other : server.getAllLevels()) {
+            for (Entity entity : other.getAllEntities()) {
+                if (entity instanceof BrassDiverEntity && entity.isAlive()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public static boolean hasLivingDiverWithin(ServerLevel level, Player player, double radius) {
+        double radiusSqr = radius * radius;
+        return !level.getEntitiesOfClass(
+                BrassDiverEntity.class,
+                player.getBoundingBox().inflate(radius),
+                diver -> diver.isAlive() && diver.distanceToSqr(player) <= radiusSqr
+        ).isEmpty();
+    }
+
+    public static float spawnChance(boolean night, boolean raining, boolean thundering) {
+        float chance = night ? 0.55F : CLEAR_DAY_CHANCE;
+        if (raining) {
+            chance = Math.max(chance, night ? 0.85F : 0.70F);
+        }
+        if (thundering) {
+            chance = Math.max(chance, 0.95F);
+        }
+        return chance;
+    }
+
+    private static boolean shouldAttemptSpawn(ServerLevel level, RandomSource random) {
+        float chance = spawnChance(level.isNight(), level.isRaining(), level.isThundering());
+        return random.nextFloat() < chance;
+    }
+
+    /**
+     * Tries random surface columns in the 25–45 block annulus. Both the view
+     * cone and a full four-block air column are mandatory for every candidate.
+     */
+    @Nullable
+    public static BlockPos findSpawnPosition(ServerLevel level, Player player, RandomSource random) {
+        for (int attempt = 0; attempt < SPAWN_ATTEMPTS; attempt++) {
+            double angle = random.nextDouble() * Math.PI * 2.0D;
+            double distance = MIN_SPAWN_DISTANCE
+                    + random.nextDouble() * (MAX_SPAWN_DISTANCE - MIN_SPAWN_DISTANCE);
+            int x = Mth.floor(player.getX() + Math.cos(angle) * distance);
+            int z = Mth.floor(player.getZ() + Math.sin(angle) * distance);
+            BlockPos column = new BlockPos(x, 0, z);
+            if (!level.hasChunkAt(column) || !level.getWorldBorder().isWithinBounds(column)) {
+                continue;
+            }
+
+            // MOTION_BLOCKING includes leaves, so a tree canopy is considered
+            // as a surface and rejected unless it is a genuinely sturdy floor.
+            BlockPos spawnPos = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, column);
+            if (isValidSpawnPosition(level, player, spawnPos)) {
+                return spawnPos;
+            }
+        }
+        return null;
+    }
+
+    public static boolean isValidSpawnPosition(ServerLevel level, Player player, BlockPos pos) {
+        Vec3 center = Vec3.atCenterOf(pos);
+        double dx = center.x - player.getX();
+        double dz = center.z - player.getZ();
+        double horizontalDistanceSqr = dx * dx + dz * dz;
+        if (horizontalDistanceSqr < MIN_SPAWN_DISTANCE * MIN_SPAWN_DISTANCE
+                || horizontalDistanceSqr > MAX_SPAWN_DISTANCE * MAX_SPAWN_DISTANCE
+                || !isOutsideView(player, center)) {
+            return false;
+        }
+        return hasClearance(level, pos);
+    }
+
+    public static boolean isOutsideView(Player player, Vec3 spawnCenter) {
+        Vec3 direction = spawnCenter.subtract(player.getEyePosition());
+        if (direction.lengthSqr() < 1.0E-8D) {
+            return false;
+        }
+        return player.getViewVector(1.0F).dot(direction.normalize()) < VIEW_DOT_LIMIT;
+    }
+
+    public static boolean hasClearance(ServerLevel level, BlockPos pos) {
+        if (pos.getY() <= level.getMinBuildHeight()
+                || pos.getY() + REQUIRED_CLEARANCE_BLOCKS > level.getMaxBuildHeight()
+                || !level.hasChunkAt(pos)
+                || !level.getWorldBorder().isWithinBounds(pos)) {
+            return false;
+        }
+
+        BlockPos groundPos = pos.below();
+        BlockState ground = level.getBlockState(groundPos);
+        if (!ground.isFaceSturdy(level, groundPos, Direction.UP) || !ground.getFluidState().isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < REQUIRED_CLEARANCE_BLOCKS; i++) {
+            BlockPos clearancePos = pos.above(i);
+            BlockState state = level.getBlockState(clearancePos);
+            if (!state.isAir() || !state.getFluidState().isEmpty()) {
+                return false;
+            }
+        }
+
+        double halfWidth = ModEntities.BRASS_DIVER_WIDTH * 0.5D;
+        AABB diverBox = new AABB(
+                pos.getX() + 0.5D - halfWidth, pos.getY(), pos.getZ() + 0.5D - halfWidth,
+                pos.getX() + 0.5D + halfWidth, pos.getY() + ModEntities.BRASS_DIVER_HEIGHT,
+                pos.getZ() + 0.5D + halfWidth
+        );
+        return level.noCollision(diverBox) && !level.containsAnyLiquid(diverBox);
+    }
+
+    private static void playHuntSound(ServerLevel level, Player player, BlockPos spawnPos) {
+        double x = spawnPos.getX() + 0.5D;
+        double y = spawnPos.getY() + 1.5D;
+        double z = spawnPos.getZ() + 0.5D;
+        if (player instanceof ServerPlayer) {
+            // Send only to the selected player, positioned at the distant spawn
+            // rather than at the player's own head. Volume 3 remains audible at
+            // 45 blocks while the low pitch keeps it muffled and remote.
+            ((ServerPlayer) player).connection.send(new ClientboundSoundPacket(
+                    ModSounds.AMBIENT.get(), SoundSource.HOSTILE,
+                    x, y, z, HUNT_SOUND_VOLUME, HUNT_SOUND_PITCH, level.random.nextLong()
+            ));
+        } else {
+            // GameTest mock players have no network connection.
+            level.playSound(null, spawnPos, ModSounds.AMBIENT.get(), SoundSource.HOSTILE,
+                    HUNT_SOUND_VOLUME, HUNT_SOUND_PITCH);
+        }
+    }
+
+    private BrassDiverDirectorSpawner() {
+    }
+}

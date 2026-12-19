@@ -11,13 +11,16 @@ import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
 
 public final class ModEntities {
+    public static final float BRASS_DIVER_WIDTH = 1.35F;
+    public static final float BRASS_DIVER_HEIGHT = 3.85F;
+
     public static final DeferredRegister<EntityType<?>> ENTITIES =
             DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, BrassDiverMod.MOD_ID);
 
     public static final RegistryObject<EntityType<BrassDiverEntity>> BRASS_DIVER =
             ENTITIES.register("brass_diver", () -> EntityType.Builder
                     .of(BrassDiverEntity::new, MobCategory.MONSTER)
-                    .sized(1.35F, 3.85F)
+                    .sized(BRASS_DIVER_WIDTH, BRASS_DIVER_HEIGHT)
                     .clientTrackingRange(10)
                     .updateInterval(1)
                     .build(new ResourceLocation(BrassDiverMod.MOD_ID, "brass_diver").toString()));

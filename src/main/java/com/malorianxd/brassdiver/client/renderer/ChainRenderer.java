@@ -57,10 +57,13 @@ final class ChainRenderer {
         }
 
         Vec3 start = model.getHarpoonAnchor();
-        Vec3 endWorld = endpoint.getPosition(partialTick);
-        if (endpoint instanceof LivingEntity) {
-            endWorld = endWorld.add(0.0D, endpoint.getBbHeight() * 0.55D, 0.0D);
-        }
+        boolean attachedToLivingTarget = diver.isChaining() && endpoint instanceof LivingEntity;
+        // Once connected, both the last link and the embedded hook terminate at
+        // the actual hitbox center. Using the projectile's old flight position
+        // here let the tip sail through the target and appear behind its back.
+        Vec3 endWorld = HarpoonRenderer.getEndpointPosition(
+                endpoint, partialTick, attachedToLivingTarget
+        );
 
         Matrix4f inverse = poseStack.last().pose().copy();
         if (!inverse.invert()) {
@@ -84,17 +87,15 @@ final class ChainRenderer {
         }
         Vec3 direction = delta.scale(1.0D / distance);
 
-        // On a living target, stop the links at its near surface and let the
-        // embedded hook continue into the target instead of exiting its far side.
-        double targetInset = diver.isChaining()
-                ? Math.min(0.35D, endpoint.getBbWidth() * 0.5D) : 0.0D;
-        Vec3 chainEnd = end.subtract(direction.scale(targetInset));
-        drawLinks(poseStack, bufferSource, start, chainEnd, packedLight);
+        // The target's own depth hides the inserted portion. Keeping the end at
+        // the hitbox center makes the shaft enter the target and the point stay
+        // embedded instead of extending through to the far side.
+        drawLinks(poseStack, bufferSource, start, end, packedLight);
 
         // The flying projectile owns its tip in HarpoonRenderer. Once attached,
         // the projectile is gone, so the chain draws the embedded tip itself.
         if (diver.isChaining()) {
-            renderHook(poseStack, bufferSource, chainEnd, direction, true, packedLight);
+            renderHook(poseStack, bufferSource, end, direction, true, packedLight);
         }
     }
 
