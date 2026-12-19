@@ -76,7 +76,7 @@ Brass Diver **0.9.5** — мод для **Minecraft Java 1.19.2 / Forge 43.5.2**
 
 ## Проверки
 
-CI выполняет реальную ForgeGradle-сборку, проверку содержимого JAR, запуск dedicated server, headless-инициализацию клиента (LWJGL/OpenGL и sound engine) и **40 серверных GameTests**. Workflow сверяет число passed tests с количеством `@GameTest` методов, чтобы ожидаемый total не оставался устаревшим:
+CI выполняет реальную ForgeGradle-сборку, проверку содержимого JAR, запуск dedicated server, headless-инициализацию клиента (LWJGL/OpenGL и sound engine) и **41 серверный GameTest**. Workflow сверяет число passed tests с количеством `@GameTest` методов, чтобы ожидаемый total не оставался устаревшим:
 
 1. атрибуты и размеры сущности;
 2. урон и slowness от CRUSH;
@@ -117,6 +117,7 @@ CI выполняет реальную ForgeGradle-сборку, проверк�
 37. Corrupted dash glass/leaves/planks/stone filters, plank config default/override и неизменность motion;
 38. pressure reset threshold `100/101`, wall-crossing effects и двухсекундный damage interval на реальном `ServerPlayer`;
 39. tunnel grab detection, synced target ID, 20-tick hold, out-of-cover throw damage/knockback и cleanup через настоящий goal;
-40. настоящий door-bash goal для pursuit target и saved-noise investigation, включая impact tick и clean finish.
+40. настоящий door-bash goal для pursuit target и saved-noise investigation, включая impact tick и clean finish;
+41. повторная проверка tunnel opening до impact, отмена при потере clearance и сохранение intentional hold после hit tick.
 
 GameTests используют настоящий `ServerLevel`, сущности и projectile tick loop. Headless client smoke **не заменяет ручную приёмку**: надо посмотреть в обычном Forge client новую хромоту и опущенную левую руку, нисходящий шланг и положение дыма, отсутствие конуса, UV и тусклость визора в темноте, объемную модель винтовки в GUI/first/third person, совпадение цепи и крюка с целью, отдельные звенья, player motion sync и cadence анимации. Для 0.9.5 gun pose отдельно проверить обе third-person руки на normal/slim и left/right: рукоять должна лежать в кулаке, опорная рука — на корпусе, ствол и трезубец — вперёд по взгляду без drift при повороте головы; также проверить first-person, off-hand, attack/crouch/swim/bob, armor layers, shadows и Oculus/Iris. Для новых DOOR_BASH/TUNNEL_GRAB проверить читаемость crouch/reach/throw, фактическое path breaking, motion sync и heavy breathing в обычном client. У Broken Spear проверить подъём примерно на 1.5–2 блока без «космической катапульты», отсутствие урона/knockback именно от discharge и сохранение sparks/звука/пожара. Также послушать директорский гул, выстрел лебёдки и все пять новых corrupted sounds. Статические метрики OGG, матричная проверка transform и проверка alpha текстуры не являются listening/visual test.

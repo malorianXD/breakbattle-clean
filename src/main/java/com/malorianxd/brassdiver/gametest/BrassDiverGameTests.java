@@ -1337,22 +1337,7 @@ public final class BrassDiverGameTests {
         ServerLevel level = helper.getLevel();
         Difficulty previousDifficulty = level.getDifficulty();
         level.getServer().setDifficulty(Difficulty.NORMAL, false);
-        // Clear the approach, then make a two-block-high tunnel along +Z.
-        for (int x = 16; x <= 18; x++) {
-            for (int y = 2; y <= 5; y++) {
-                for (int z = 18; z <= 22; z++) {
-                    helper.setBlock(new BlockPos(x, y, z), Blocks.AIR);
-                }
-            }
-        }
-        for (int z = 20; z <= 22; z++) {
-            helper.setBlock(new BlockPos(17, 1, z), Blocks.STONE);
-            helper.setBlock(new BlockPos(17, 4, z), Blocks.STONE);
-            for (int y = 2; y <= 3; y++) {
-                helper.setBlock(new BlockPos(16, y, z), Blocks.STONE);
-                helper.setBlock(new BlockPos(18, y, z), Blocks.STONE);
-            }
-        }
+        prepareTunnel(helper);
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
         BlockPos diverWorld = helper.absolutePos(DIVER_POS);
         diver.setPos(diverWorld.getX() + 0.5D, diverWorld.getY(), diverWorld.getZ() + 0.5D);
@@ -1375,10 +1360,12 @@ public final class BrassDiverGameTests {
             constructor.setAccessible(true);
             goal = constructor.newInstance(diver);
             Method canUse = goalClass.getDeclaredMethod("canUse");
+            Method canContinue = goalClass.getDeclaredMethod("canContinueToUse");
             Method start = goalClass.getDeclaredMethod("start");
             Method tick = goalClass.getDeclaredMethod("tick");
             Method stop = goalClass.getDeclaredMethod("stop");
             canUse.setAccessible(true);
+            canContinue.setAccessible(true);
             start.setAccessible(true);
             tick.setAccessible(true);
             stop.setAccessible(true);
@@ -1405,7 +1392,7 @@ public final class BrassDiverGameTests {
                             && diver.getGrabbedTargetId() == player.getId()
                             && player.getHealth() == healthBeforeHold
                             && Math.abs(holdDistance - BrassDiverEntity.TUNNEL_GRAB_HOLD_DISTANCE) < 0.15D
-                            && player.hurtMarked,
+                            && player.hurtMarked && (Boolean) canContinue.invoke(goal),
                     "Tunnel grab did not hold the player smoothly for exactly 20 ticks", player)) {
                 return;
             }
@@ -1447,6 +1434,82 @@ public final class BrassDiverGameTests {
                     stop.invoke(goal);
                 } catch (ReflectiveOperationException ignored) {
                     // The original test failure is more useful than cleanup reflection noise.
+                }
+            }
+            diver.discard();
+            if (!player.isRemoved()) {
+                level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            }
+            level.getServer().setDifficulty(previousDifficulty, false);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, batch = "zTunnelBatch", timeoutTicks = 60)
+    public static void tunnelGrabRevalidatesBeforeImpact(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Difficulty previousDifficulty = level.getDifficulty();
+        level.getServer().setDifficulty(Difficulty.NORMAL, false);
+        prepareTunnel(helper);
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        BlockPos diverWorld = helper.absolutePos(DIVER_POS);
+        diver.setPos(diverWorld.getX() + 0.5D, diverWorld.getY(), diverWorld.getZ() + 0.5D);
+        diver.setYRot(0.0F);
+        diver.setXRot(0.0F);
+        ServerPlayer player = spawnServerPlayer(helper, helper.absolutePos(new BlockPos(15, 2, 20)));
+        Object goal = null;
+        try {
+            diver.setTarget(player);
+            Class<?> goalClass = Class.forName(BrassDiverEntity.class.getName() + "$DiverTunnelGrabGoal");
+            Constructor<?> constructor = goalClass.getDeclaredConstructor(BrassDiverEntity.class);
+            constructor.setAccessible(true);
+            goal = constructor.newInstance(diver);
+            Method canUse = goalClass.getDeclaredMethod("canUse");
+            Method canContinue = goalClass.getDeclaredMethod("canContinueToUse");
+            Method start = goalClass.getDeclaredMethod("start");
+            Method tick = goalClass.getDeclaredMethod("tick");
+            Method stop = goalClass.getDeclaredMethod("stop");
+            canUse.setAccessible(true);
+            canContinue.setAccessible(true);
+            start.setAccessible(true);
+            tick.setAccessible(true);
+            stop.setAccessible(true);
+            if (!check(helper, (Boolean) canUse.invoke(goal), "Tunnel revalidation test lost its valid setup", diver)) {
+                return;
+            }
+            start.invoke(goal);
+            for (int i = 0; i < 5; i++) {
+                tick.invoke(goal);
+            }
+            if (!check(helper, (Boolean) canContinue.invoke(goal),
+                    "A valid pre-impact tunnel grab was canceled early", diver)) {
+                return;
+            }
+
+            // Keep the player alive and targeted, but remove the opening's
+            // clearance. The goal must revalidate before the hand closes.
+            helper.setBlock(new BlockPos(17, 3, 20), Blocks.STONE);
+            if (!check(helper, !(Boolean) canContinue.invoke(goal),
+                    "Tunnel grab continued after its pre-impact opening was blocked", diver)) {
+                return;
+            }
+            stop.invoke(goal);
+            goal = null;
+            if (!check(helper, diver.getGrabbedTargetId() == -1 && diver.getAttackRecoveryTick() >= 0,
+                    "Interrupted tunnel grab did not release and enter recovery", diver)) {
+                return;
+            }
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise pre-impact tunnel revalidation: " + exception, diver);
+            return;
+        } finally {
+            if (goal != null) {
+                try {
+                    Method stop = goal.getClass().getDeclaredMethod("stop");
+                    stop.setAccessible(true);
+                    stop.invoke(goal);
+                } catch (ReflectiveOperationException ignored) {
+                    // Preserve the original test failure.
                 }
             }
             diver.discard();
@@ -1953,6 +2016,25 @@ public final class BrassDiverGameTests {
                                       Map<BlockPos, BlockState> originalBlocks) {
         originalBlocks.putIfAbsent(pos, level.getBlockState(pos));
         level.setBlock(pos, state, 3);
+    }
+
+    private static void prepareTunnel(GameTestHelper helper) {
+        // Clear the approach, then make a two-block-high tunnel along +Z.
+        for (int x = 16; x <= 18; x++) {
+            for (int y = 2; y <= 5; y++) {
+                for (int z = 18; z <= 22; z++) {
+                    helper.setBlock(new BlockPos(x, y, z), Blocks.AIR);
+                }
+            }
+        }
+        for (int z = 20; z <= 22; z++) {
+            helper.setBlock(new BlockPos(17, 1, z), Blocks.STONE);
+            helper.setBlock(new BlockPos(17, 4, z), Blocks.STONE);
+            for (int y = 2; y <= 3; y++) {
+                helper.setBlock(new BlockPos(16, y, z), Blocks.STONE);
+                helper.setBlock(new BlockPos(18, y, z), Blocks.STONE);
+            }
+        }
     }
 
     private static boolean verifyDoorBashGoal(GameTestHelper helper, boolean investigation) {
