@@ -39,6 +39,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -1052,7 +1053,8 @@ public final class BrassDiverGameTests {
                             && BrassDiverCommonConfig.maxHealth(false) == 300.0D
                             && BrassDiverCommonConfig.maxHealth(true) == 300.0D
                             && BrassDiverCommonConfig.harpoonDamage(false) == 7.0F
-                            && BrassDiverCommonConfig.harpoonDamage(true) == 7.0F,
+                            && BrassDiverCommonConfig.harpoonDamage(true) == 7.0F
+                            && !BrassDiverCommonConfig.corruptedBreaksPlanks(),
                     "Common config defaults changed", null)
                     || !check(helper, ordinary.getMaxHealth() == 300.0F
                             && corrupted.getMaxHealth() == 300.0F
@@ -1070,6 +1072,110 @@ public final class BrassDiverGameTests {
         } finally {
             ordinary.discard();
             corrupted.discard();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void doorBashBreaksPathBlocksForBothVariants(GameTestHelper helper) {
+        if (!verifyDoorBash(helper, ModEntities.BRASS_DIVER.get())
+                || !verifyDoorBash(helper, ModEntities.BROKEN_SPEAR.get())) {
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, batch = "zGriefingBatch", timeoutTicks = 60)
+    public static void doorBashRespectsMobGriefing(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        boolean previous = level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);
+        BrassDiverEntity diver = null;
+        IronGolem target = null;
+        try {
+            level.getGameRules().getRule(GameRules.RULE_MOBGRIEFING).set(false, level.getServer());
+            diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+            target = target(helper, new BlockPos(17, 2, 21));
+            BlockPos glass = new BlockPos(17, 2, 19);
+            helper.setBlock(glass, Blocks.GLASS);
+            diver.setTarget(target);
+            invoke(diver, "performAttack", new Class<?>[]{
+                    BrassDiverEntity.AttackType.class, LivingEntity.class
+            }, BrassDiverEntity.AttackType.DOOR_BASH, target);
+            if (!check(helper, helper.getBlockState(glass).is(Blocks.GLASS),
+                    "Door bash ignored mobGriefing=false", diver)) {
+                return;
+            }
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise door-bash griefing protection: " + exception, diver);
+            return;
+        } finally {
+            level.getGameRules().getRule(GameRules.RULE_MOBGRIEFING).set(previous, level.getServer());
+            if (diver != null) {
+                diver.discard();
+            }
+            if (target != null) {
+                target.discard();
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, batch = "zDashBatch", timeoutTicks = 60)
+    public static void corruptedDashBreaksObstaclesAndHonorsPlankConfig(GameTestHelper helper) {
+        boolean previous = BrassDiverCommonConfig.corruptedBreaksPlanks();
+        CorruptedBrassDiverEntity diver = helper.spawnWithNoFreeWill(
+                ModEntities.BROKEN_SPEAR.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 21));
+        BlockPos glass = new BlockPos(17, 2, 17);
+        BlockPos leaves = new BlockPos(18, 2, 17);
+        BlockPos planks = new BlockPos(16, 2, 17);
+        BlockPos stone = new BlockPos(16, 3, 17);
+        try {
+            BrassDiverCommonConfig.CORRUPTED_BREAKS_PLANKS.set(false);
+            helper.setBlock(glass, Blocks.GLASS);
+            helper.setBlock(leaves, Blocks.OAK_LEAVES);
+            helper.setBlock(planks, Blocks.OAK_PLANKS);
+            helper.setBlock(stone, Blocks.STONE);
+            Method begin = BrassDiverEntity.class.getDeclaredMethod(
+                    "beginAttack", BrassDiverEntity.AttackType.class);
+            Method perform = BrassDiverEntity.class.getDeclaredMethod(
+                    "performAttack", BrassDiverEntity.AttackType.class, LivingEntity.class);
+            Method breakBlocks = CorruptedBrassDiverEntity.class.getDeclaredMethod("breakDashObstacles");
+            begin.setAccessible(true);
+            perform.setAccessible(true);
+            breakBlocks.setAccessible(true);
+            begin.invoke(diver, BrassDiverEntity.AttackType.OVERPRESSURE_SLAM);
+            perform.invoke(diver, BrassDiverEntity.AttackType.OVERPRESSURE_SLAM, target);
+            Vec3 motion = new Vec3(0.2D, 0.0D, 0.3D);
+            diver.setDeltaMovement(motion);
+            breakBlocks.invoke(diver);
+            if (!check(helper, diver.getSlamPhase() == CorruptedBrassDiverEntity.SlamPhase.DASH
+                            && helper.getBlockState(glass).isAir()
+                            && helper.getBlockState(leaves).isAir()
+                            && helper.getBlockState(planks).is(Blocks.OAK_PLANKS)
+                            && helper.getBlockState(stone).is(Blocks.STONE)
+                            && vecClose(diver.getDeltaMovement(), motion)
+                            && CorruptedBrassDiverEntity.SLAM_DASH_SPEED == 1.35D,
+                    "Dash destruction changed its default filters or motion", diver)) {
+                return;
+            }
+
+            BrassDiverCommonConfig.CORRUPTED_BREAKS_PLANKS.set(true);
+            helper.setBlock(planks, Blocks.OAK_PLANKS);
+            breakBlocks.invoke(diver);
+            if (!check(helper, helper.getBlockState(planks).isAir()
+                            && helper.getBlockState(stone).is(Blocks.STONE)
+                            && vecClose(diver.getDeltaMovement(), motion),
+                    "corruptedBreaksPlanks=true did not break only the enabled planks", diver)) {
+                return;
+            }
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise corrupted dash destruction: " + exception, diver);
+            return;
+        } finally {
+            BrassDiverCommonConfig.CORRUPTED_BREAKS_PLANKS.set(previous);
+            diver.discard();
+            target.discard();
         }
         helper.succeed();
     }
@@ -1588,6 +1694,45 @@ public final class BrassDiverGameTests {
                                       Map<BlockPos, BlockState> originalBlocks) {
         originalBlocks.putIfAbsent(pos, level.getBlockState(pos));
         level.setBlock(pos, state, 3);
+    }
+
+    private static boolean verifyDoorBash(GameTestHelper helper,
+                                          EntityType<? extends BrassDiverEntity> type) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(type, DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 21));
+        BlockPos door = new BlockPos(17, 2, 19);
+        BlockPos gate = new BlockPos(18, 2, 19);
+        BlockPos trapdoor = new BlockPos(17, 3, 19);
+        BlockPos glass = new BlockPos(17, 4, 19);
+        BlockPos pane = new BlockPos(18, 3, 19);
+        BlockPos stone = new BlockPos(16, 2, 19);
+        BlockPos[] breakables = {door, gate, trapdoor, glass, pane};
+        try {
+            helper.setBlock(door, Blocks.OAK_DOOR);
+            helper.setBlock(gate, Blocks.OAK_FENCE_GATE);
+            helper.setBlock(trapdoor, Blocks.OAK_TRAPDOOR);
+            helper.setBlock(glass, Blocks.GLASS);
+            helper.setBlock(pane, Blocks.GLASS_PANE);
+            helper.setBlock(stone, Blocks.STONE);
+            diver.setTarget(target);
+            invoke(diver, "performAttack", new Class<?>[]{
+                    BrassDiverEntity.AttackType.class, LivingEntity.class
+            }, BrassDiverEntity.AttackType.DOOR_BASH, target);
+            for (BlockPos pos : breakables) {
+                if (!check(helper, helper.getBlockState(pos).isAir(),
+                        "Door bash left a breakable block at " + pos + " for " + type, diver)) {
+                    return false;
+                }
+            }
+            return check(helper, helper.getBlockState(stone).is(Blocks.STONE),
+                    "Door bash destroyed an unlisted stone block", diver);
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise door bashing for " + type + ": " + exception, diver);
+            return false;
+        } finally {
+            diver.discard();
+            target.discard();
+        }
     }
 
     private static IronGolem target(GameTestHelper helper, BlockPos pos) {

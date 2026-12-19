@@ -335,6 +335,8 @@ public class BrassDiverModel<T extends BrassDiverEntity> extends EntityModel<T> 
                 animateCrush(attackProgress, ageInTicks);
             } else if (attack == BrassDiverEntity.AttackType.HARPOON) {
                 animateHarpoon(attackProgress);
+            } else if (attack == BrassDiverEntity.AttackType.DOOR_BASH) {
+                animateDoorBash(attackProgress, ageInTicks);
             } else if (attack == BrassDiverEntity.AttackType.PRESSURE_BURST) {
                 animatePressureBurst(attackProgress, ageInTicks);
             }
@@ -389,6 +391,25 @@ public class BrassDiverModel<T extends BrassDiverEntity> extends EntityModel<T> 
         this.body.xRot += -0.16F * draw + 0.34F * thrust - 0.12F * recoil;
         this.root.y += 0.55F * thrust - 0.18F * recoil;
         this.helmet.xRot += 0.12F * thrust;
+    }
+
+    private void animateDoorBash(float t, float ageInTicks) {
+        float windup = smooth(0.0F, 0.32F, t) * (1.0F - linear(0.36F, 0.42F, t));
+        float impact = linear(0.38F, 0.38F + 3.0F / 30.0F, t);
+        float recover = smooth(0.68F, 0.96F, t);
+        float strike = impact * (1.0F - recover);
+        this.rightArm.xRot = lerp(this.rightArm.xRot, 0.85F, windup);
+        this.rightArm.zRot = lerp(this.rightArm.zRot, -0.38F, windup);
+        this.rightArm.xRot = lerp(this.rightArm.xRot, -1.72F, strike);
+        this.rightArm.zRot = lerp(this.rightArm.zRot, 0.18F, strike);
+        this.rightElbow.xRot = lerp(this.rightElbow.xRot, -0.08F, strike);
+        this.harpoon.xRot = lerp(this.harpoon.xRot, 0.42F, windup);
+        this.harpoon.xRot = lerp(this.harpoon.xRot, -0.28F, strike);
+        this.body.xRot += -0.18F * windup + 0.48F * strike;
+        this.root.y += 0.35F * windup + 0.75F * strike;
+        this.helmet.xRot += 0.18F * strike;
+        float shake = impact * (1.0F - smooth(0.46F, 0.62F, t));
+        this.helmet.zRot += Mth.sin(ageInTicks * 2.6F) * 0.07F * shake;
     }
 
     private void animatePressureBurst(float t, float ageInTicks) {

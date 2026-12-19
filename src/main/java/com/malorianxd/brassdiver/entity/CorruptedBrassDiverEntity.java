@@ -10,6 +10,7 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
@@ -22,10 +23,15 @@ import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LightBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.ForgeEventFactory;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -347,6 +353,7 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
             return;
         }
 
+        this.breakDashObstacles();
         LivingEntity target = this.slamTarget;
         if (target == null || !target.isAlive()) {
             this.impactSlam();
@@ -416,6 +423,47 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
                 head.x, head.y, head.z, 12, 0.22D, 0.18D, 0.22D, 0.08D);
         level.sendParticles(ParticleTypes.FLAME,
                 head.x, head.y, head.z, 8, 0.18D, 0.15D, 0.18D, 0.025D);
+    }
+
+    /** Breaks only obstacles intersecting the current dash box; motion is untouched. */
+    private void breakDashObstacles() {
+        if (this.getSlamPhase() != SlamPhase.DASH || this.level.isClientSide
+                || !ForgeEventFactory.getMobGriefingEvent(this.level, this)) {
+            return;
+        }
+        AABB area = this.getBoundingBox().inflate(0.6D, 0.0D, 0.6D);
+        BlockPos min = new BlockPos(Mth.floor(area.minX), Mth.floor(area.minY), Mth.floor(area.minZ));
+        BlockPos max = new BlockPos(Mth.floor(area.maxX - 1.0E-7D),
+                Mth.floor(area.maxY - 1.0E-7D), Mth.floor(area.maxZ - 1.0E-7D));
+        for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
+            BlockState state = this.level.getBlockState(pos);
+            if (!this.canDashBreak(state)) {
+                continue;
+            }
+            this.level.destroyBlock(pos, true);
+            this.level.playSound(null, pos, state.getSoundType().getBreakSound(),
+                    SoundSource.HOSTILE, 1.35F, 0.55F);
+            if (this.level instanceof ServerLevel) {
+                ServerLevel serverLevel = (ServerLevel) this.level;
+                double x = pos.getX() + 0.5D;
+                double y = pos.getY() + 0.5D;
+                double z = pos.getZ() + 0.5D;
+                serverLevel.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state),
+                        x, y, z, 14, 0.28D, 0.35D, 0.28D, 0.08D);
+                serverLevel.sendParticles(ParticleTypes.ELECTRIC_SPARK,
+                        x, y, z, 8, 0.25D, 0.30D, 0.25D, 0.12D);
+            }
+        }
+    }
+
+    private boolean canDashBreak(BlockState state) {
+        return isGlass(state)
+                || state.is(BlockTags.LEAVES)
+                || state.getBlock() instanceof FenceBlock
+                || state.getBlock() instanceof DoorBlock
+                || state.getBlock() instanceof FenceGateBlock
+                || state.getBlock() instanceof TrapDoorBlock
+                || (BrassDiverCommonConfig.corruptedBreaksPlanks() && state.is(BlockTags.PLANKS));
     }
 
     private void spawnDashParticles() {

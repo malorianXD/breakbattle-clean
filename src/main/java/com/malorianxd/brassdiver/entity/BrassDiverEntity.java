@@ -38,6 +38,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Material;
 import net.minecraft.world.phys.AABB;
@@ -47,6 +50,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraftforge.common.Tags;
+import net.minecraftforge.event.ForgeEventFactory;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.BlockEvent;
@@ -54,6 +58,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 
@@ -161,7 +166,8 @@ public class BrassDiverEntity extends Monster {
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
-        this.goalSelector.addGoal(1, new DiverCombatGoal(this));
+        this.goalSelector.addGoal(1, new DiverDoorBashGoal(this));
+        this.goalSelector.addGoal(2, new DiverCombatGoal(this));
         this.goalSelector.addGoal(3, new WaterAvoidingRandomStrollGoal(this, 0.65D));
         this.goalSelector.addGoal(4, new LookAtPlayerGoal(this, Player.class, 12.0F));
         this.goalSelector.addGoal(5, new RandomLookAroundGoal(this));
@@ -261,7 +267,7 @@ public class BrassDiverEntity extends Monster {
             this.noiseInvestigationTicks = 0;
             return;
         }
-        if (this.heardNoise == null) {
+        if (this.heardNoise == null || this.getAttackType() == AttackType.DOOR_BASH) {
             return;
         }
 
@@ -569,7 +575,7 @@ public class BrassDiverEntity extends Monster {
         return hit.getType() == HitResult.Type.MISS;
     }
 
-    private static boolean isGlass(BlockState state) {
+    protected static boolean isGlass(BlockState state) {
         return state.is(Tags.Blocks.GLASS)
                 || state.is(Tags.Blocks.GLASS_PANES)
                 || state.getMaterial() == Material.GLASS;
@@ -727,6 +733,9 @@ public class BrassDiverEntity extends Monster {
             case HARPOON:
                 this.harpoonCooldown = HARPOON_COOLDOWN_TICKS;
                 break;
+            case DOOR_BASH:
+                this.globalCooldown = 18;
+                break;
             case PRESSURE_BURST:
             case OVERPRESSURE_SLAM:
                 this.burstCooldown = 125;
@@ -767,20 +776,25 @@ public class BrassDiverEntity extends Monster {
     }
 
     protected void performAttack(AttackType attack, LivingEntity target) {
-        if (!this.level.isClientSide && target.isAlive()) {
-            switch (attack) {
-                case CRUSH:
-                    this.performCrush();
-                    break;
-                case HARPOON:
-                    this.performHarpoon(target);
-                    break;
-                case PRESSURE_BURST:
-                    this.performPressureBurst();
-                    break;
-                default:
-                    break;
-            }
+        if (this.level.isClientSide || (target == null && attack != AttackType.DOOR_BASH)
+                || (target != null && !target.isAlive())) {
+            return;
+        }
+        switch (attack) {
+            case CRUSH:
+                this.performCrush();
+                break;
+            case HARPOON:
+                this.performHarpoon(target);
+                break;
+            case DOOR_BASH:
+                this.performDoorBash();
+                break;
+            case PRESSURE_BURST:
+                this.performPressureBurst();
+                break;
+            default:
+                break;
         }
     }
 
@@ -854,6 +868,65 @@ public class BrassDiverEntity extends Monster {
         if (this.level.addFreshEntity(hook)) {
             this.trackChainProjectile(hook);
             this.playSound(this.getHarpoonSound(), 1.15F, 0.78F);
+        }
+    }
+
+    private List<BlockPos> findDoorBashBlocks() {
+        List<BlockPos> blocks = new ArrayList<>();
+        LivingEntity target = this.getTarget();
+        Vec3 destination = target != null && target.isAlive() ? target.position() : this.heardNoise;
+        if (destination == null) {
+            return blocks;
+        }
+        Vec3 direction = new Vec3(destination.x - this.getX(), 0.0D, destination.z - this.getZ());
+        direction = direction.lengthSqr() < 1.0E-6D ? this.horizontalViewVector() : direction.normalize();
+        AABB area = this.getBoundingBox().inflate(2.5D, 0.0D, 2.5D);
+        BlockPos min = new BlockPos(Mth.floor(area.minX), Mth.floor(this.getY()) - 1, Mth.floor(area.minZ));
+        BlockPos max = new BlockPos(Mth.floor(area.maxX - 1.0E-7D), Mth.floor(area.maxY),
+                Mth.floor(area.maxZ - 1.0E-7D));
+        for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
+            BlockState state = this.level.getBlockState(pos);
+            if (!isDoorBashBlock(state)) {
+                continue;
+            }
+            Vec3 center = Vec3.atCenterOf(pos);
+            Vec3 offset = new Vec3(center.x - this.getX(), 0.0D, center.z - this.getZ());
+            if (offset.lengthSqr() > 2.5D * 2.5D) {
+                continue;
+            }
+            double forward = offset.dot(direction);
+            Vec3 perpendicular = offset.subtract(direction.scale(forward));
+            if (forward >= -0.75D && forward <= 2.5D && perpendicular.lengthSqr() <= 1.5D * 1.5D) {
+                blocks.add(pos.immutable());
+            }
+        }
+        return blocks;
+    }
+
+    private static boolean isDoorBashBlock(BlockState state) {
+        return state.getBlock() instanceof DoorBlock
+                || state.getBlock() instanceof FenceGateBlock
+                || state.getBlock() instanceof TrapDoorBlock
+                || isGlass(state);
+    }
+
+    private void performDoorBash() {
+        if (this.level.isClientSide || !ForgeEventFactory.getMobGriefingEvent(this.level, this)) {
+            return;
+        }
+        boolean broken = false;
+        for (BlockPos pos : this.findDoorBashBlocks()) {
+            BlockState state = this.level.getBlockState(pos);
+            if (!isDoorBashBlock(state)) {
+                continue;
+            }
+            this.level.destroyBlock(pos, true);
+            this.level.playSound(null, pos, state.getSoundType().getBreakSound(),
+                    SoundSource.HOSTILE, 1.15F, 0.55F);
+            broken = true;
+        }
+        if (broken) {
+            this.playSound(this.getCrushSound(), 1.1F, 0.55F);
         }
     }
 
@@ -1036,7 +1109,8 @@ public class BrassDiverEntity extends Monster {
         CRUSH(1, 36, 18, 60),
         HARPOON(2, 44, 20, 61),
         PRESSURE_BURST(3, 52, 26, 62),
-        OVERPRESSURE_SLAM(4, 40, 12, 63);
+        OVERPRESSURE_SLAM(4, 40, 12, 63),
+        DOOR_BASH(5, 30, 12, 64);
 
         private final int id;
         private final int duration;
@@ -1070,6 +1144,80 @@ public class BrassDiverEntity extends Monster {
                 }
             }
             return NONE;
+        }
+    }
+
+    /** Breaks a small path obstruction before ordinary combat selects an attack. */
+    private static final class DiverDoorBashGoal extends Goal {
+        private final BrassDiverEntity diver;
+        private int attackTick;
+        private boolean hitDone;
+
+        private DiverDoorBashGoal(BrassDiverEntity diver) {
+            this.diver = diver;
+            this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
+        }
+
+        @Override
+        public boolean canUse() {
+            LivingEntity target = this.diver.getTarget();
+            if (!this.diver.isAlive() || this.diver.isChaining()
+                    || this.diver.getAttackType() != AttackType.NONE || this.diver.globalCooldown > 0
+                    || ((target == null || !target.isAlive()) && this.diver.heardNoise == null)
+                    || !ForgeEventFactory.getMobGriefingEvent(this.diver.level, this.diver)) {
+                return false;
+            }
+            return !this.diver.findDoorBashBlocks().isEmpty();
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return this.diver.isAlive() && this.diver.getAttackType() == AttackType.DOOR_BASH
+                    && this.diver.getAttackRecoveryTick() < 0;
+        }
+
+        @Override
+        public boolean isInterruptable() {
+            return false;
+        }
+
+        @Override
+        public boolean requiresUpdateEveryTick() {
+            return true;
+        }
+
+        @Override
+        public void start() {
+            this.attackTick = 0;
+            this.hitDone = false;
+            this.diver.getNavigation().stop();
+            this.diver.beginAttack(AttackType.DOOR_BASH);
+        }
+
+        @Override
+        public void tick() {
+            this.diver.getNavigation().stop();
+            this.attackTick++;
+            this.diver.setAttackTick(this.attackTick);
+            if (!this.hitDone && this.attackTick >= AttackType.DOOR_BASH.hitTick) {
+                this.hitDone = true;
+                this.diver.performAttack(AttackType.DOOR_BASH, this.diver.getTarget());
+            }
+            if (this.attackTick >= AttackType.DOOR_BASH.duration) {
+                this.diver.finishAttack(AttackType.DOOR_BASH);
+            }
+        }
+
+        @Override
+        public void stop() {
+            if (this.diver.getAttackType() == AttackType.DOOR_BASH
+                    && this.diver.getAttackRecoveryTick() < 0) {
+                this.diver.cancelAttack();
+            }
+            if (this.diver.getTarget() == null && this.diver.heardNoise != null) {
+                Vec3 noise = this.diver.heardNoise;
+                this.diver.getNavigation().moveTo(noise.x, noise.y, noise.z, 1.0D);
+            }
         }
     }
 

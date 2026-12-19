@@ -28,6 +28,7 @@ public final class BrassDiverCommonConfig {
     public static final ForgeConfigSpec.DoubleValue HARPOON_DAMAGE;
     public static final ForgeConfigSpec.DoubleValue CORRUPTED_MAX_HEALTH;
     public static final ForgeConfigSpec.DoubleValue CORRUPTED_HARPOON_DAMAGE;
+    public static final ForgeConfigSpec.BooleanValue CORRUPTED_BREAKS_PLANKS;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -65,6 +66,9 @@ public final class BrassDiverCommonConfig {
         CORRUPTED_HARPOON_DAMAGE = builder
                 .comment("Base physical harpoon damage of Broken Spear")
                 .defineInRange("corruptedHarpoonDamage", DEFAULT_HARPOON_DAMAGE, 0.0D, 1024.0D);
+        CORRUPTED_BREAKS_PLANKS = builder
+                .comment("Allow Broken Spear's Overpressure Slam dash to destroy wooden planks")
+                .define("corruptedBreaksPlanks", false);
         builder.pop();
         SPEC = builder.build();
     }
@@ -105,6 +109,10 @@ public final class BrassDiverCommonConfig {
 
     public static float harpoonDamage(boolean corrupted) {
         return (corrupted ? get(CORRUPTED_HARPOON_DAMAGE) : get(HARPOON_DAMAGE)).floatValue();
+    }
+
+    public static boolean corruptedBreaksPlanks() {
+        return get(CORRUPTED_BREAKS_PLANKS);
     }
 
     /** Attribute registration happens before common configs are loaded in Forge 1.19.2. */
