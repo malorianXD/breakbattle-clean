@@ -89,6 +89,14 @@ public class BrassDiverEntity extends Monster {
     private static final double NOISE_RADIUS = 20.0D;
     private static final int NOISE_COOLDOWN_TICKS = 40;
     private static final int NOISE_INVESTIGATION_TICKS = 100;
+    public static final double PRESSURE_RESET_RANGE = 6.0D;
+    public static final int PRESSURE_RESET_BLOCKED_TICKS = 100;
+    public static final double PRESSURE_VENT_RADIUS = 5.5D;
+    public static final int PRESSURE_VENT_DURATION_TICKS = 100;
+    public static final int PRESSURE_VENT_DAMAGE_INTERVAL_TICKS = 40;
+    public static final float PRESSURE_VENT_DAMAGE = 2.0F;
+    public static final int PRESSURE_VENT_DARKNESS_TICKS = 80;
+    public static final int PRESSURE_VENT_CONFUSION_TICKS = 100;
 
     private static final EntityDataAccessor<Integer> DATA_ATTACK_ID =
             SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
@@ -112,6 +120,9 @@ public class BrassDiverEntity extends Monster {
     private int noiseCooldown;
     private int noiseInvestigationTicks;
     private int noTargetTicks;
+    private int pressureBlockedTicks;
+    private int pressureVentTicks;
+    private int pressureVentDamageCountdown;
 
     // Both sides measure actual horizontal movement. The model interpolates
     // these values, while the server uses the same distance for footfalls.
@@ -198,6 +209,7 @@ public class BrassDiverEntity extends Monster {
             if (this.isRemoved()) {
                 return;
             }
+            this.tickPressureReset();
         }
         super.aiStep();
         if (!this.level.isClientSide) {
@@ -245,6 +257,105 @@ public class BrassDiverEntity extends Monster {
 
     public int getNoTargetTicks() {
         return this.noTargetTicks;
+    }
+
+    public boolean isPressureVenting() {
+        return this.pressureVentTicks > 0;
+    }
+
+    private void tickPressureReset() {
+        if (this.pressureVentTicks > 0) {
+            this.pressureVentTicks--;
+            this.spawnPressureVentParticles();
+            if (this.pressureVentTicks % 20 == 0) {
+                this.playSound(this.getValveSound(), 1.25F, 0.45F);
+            }
+            this.pressureVentDamageCountdown--;
+            if (this.pressureVentDamageCountdown <= 0) {
+                this.affectPressureVentPlayers(true);
+                this.pressureVentDamageCountdown = PRESSURE_VENT_DAMAGE_INTERVAL_TICKS;
+            }
+            if (this.pressureVentTicks <= 0) {
+                this.pressureVentTicks = 0;
+                this.pressureVentDamageCountdown = 0;
+                this.pressureBlockedTicks = 0;
+            }
+            return;
+        }
+
+        LivingEntity target = this.getTarget();
+        if (!(target instanceof Player) || !target.isAlive()
+                || this.distanceTo(target) > PRESSURE_RESET_RANGE) {
+            this.pressureBlockedTicks = 0;
+            return;
+        }
+        double distance = this.distanceTo(target);
+        boolean lineOfSight = this.hasLineOfSight(target);
+        boolean pathBlocked = !lineOfSight
+                && (distance <= 2.65D || this.getNavigation().isDone());
+        boolean attackActive = this.getAttackType() != AttackType.NONE || this.isChaining()
+                || this.entityData.get(DATA_CHAIN_PROJECTILE_ID) >= 0;
+        boolean attackAvailable = lineOfSight && this.globalCooldown <= 0
+                && ((distance <= 3.7D && this.crushCooldown <= 0)
+                || (distance <= 5.5D && this.burstCooldown <= 0)
+                || (distance <= HARPOON_RANGE && this.harpoonCooldown <= 0
+                && !this.isChaining() && this.entityData.get(DATA_CHAIN_PROJECTILE_ID) < 0));
+        if (!pathBlocked || attackActive || attackAvailable) {
+            this.pressureBlockedTicks = 0;
+            return;
+        }
+
+        this.pressureBlockedTicks = Math.min(PRESSURE_RESET_BLOCKED_TICKS + 1,
+                this.pressureBlockedTicks + 1);
+        if (this.pressureBlockedTicks > PRESSURE_RESET_BLOCKED_TICKS) {
+            this.startPressureVent();
+        }
+    }
+
+    private void startPressureVent() {
+        this.pressureBlockedTicks = 0;
+        this.pressureVentTicks = PRESSURE_VENT_DURATION_TICKS;
+        this.pressureVentDamageCountdown = PRESSURE_VENT_DAMAGE_INTERVAL_TICKS;
+        this.affectPressureVentPlayers(true);
+        this.spawnPressureVentParticles();
+        this.playSound(this.getBurstSound(), 1.5F, 0.50F);
+    }
+
+    private void affectPressureVentPlayers(boolean damage) {
+        double radiusSqr = PRESSURE_VENT_RADIUS * PRESSURE_VENT_RADIUS;
+        List<Player> players = this.level.getEntitiesOfClass(Player.class,
+                this.getBoundingBox().inflate(PRESSURE_VENT_RADIUS, 2.0D, PRESSURE_VENT_RADIUS),
+                player -> player.isAlive() && !player.isSpectator()
+                        && player.distanceToSqr(this) <= radiusSqr);
+        for (Player player : players) {
+            player.addEffect(new MobEffectInstance(MobEffects.DARKNESS,
+                    PRESSURE_VENT_DARKNESS_TICKS, 0), this);
+            player.addEffect(new MobEffectInstance(MobEffects.CONFUSION,
+                    PRESSURE_VENT_CONFUSION_TICKS, 0), this);
+            if (damage) {
+                player.hurt(DamageSource.IN_WALL, PRESSURE_VENT_DAMAGE);
+            }
+        }
+    }
+
+    private void spawnPressureVentParticles() {
+        if (!(this.level instanceof ServerLevel)) {
+            return;
+        }
+        ServerLevel serverLevel = (ServerLevel) this.level;
+        for (int i = 0; i < 6; i++) {
+            double angle = this.random.nextDouble() * Math.PI * 2.0D;
+            double radius = Math.sqrt(this.random.nextDouble()) * PRESSURE_VENT_RADIUS;
+            double x = this.getX() + Math.cos(angle) * radius;
+            double y = this.getY() + 0.25D + this.random.nextDouble() * 3.0D;
+            double z = this.getZ() + Math.sin(angle) * radius;
+            serverLevel.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE,
+                    x, y, z, 1, 0.0D, 0.04D, 0.0D, 0.025D);
+            if ((i & 1) == 0) {
+                serverLevel.sendParticles(ParticleTypes.ASH,
+                        x, y, z, 1, 0.0D, 0.03D, 0.0D, 0.02D);
+            }
+        }
     }
 
     @Override
@@ -1161,7 +1272,7 @@ public class BrassDiverEntity extends Monster {
         @Override
         public boolean canUse() {
             LivingEntity target = this.diver.getTarget();
-            if (!this.diver.isAlive() || this.diver.isChaining()
+            if (!this.diver.isAlive() || this.diver.isChaining() || this.diver.isPressureVenting()
                     || this.diver.getAttackType() != AttackType.NONE || this.diver.globalCooldown > 0
                     || ((target == null || !target.isAlive()) && this.diver.heardNoise == null)
                     || !ForgeEventFactory.getMobGriefingEvent(this.diver.level, this.diver)) {
@@ -1305,6 +1416,10 @@ public class BrassDiverEntity extends Monster {
 
             LivingEntity target = this.diver.getTarget();
             if (target == null) {
+                return;
+            }
+            if (this.diver.isPressureVenting()) {
+                this.diver.getNavigation().stop();
                 return;
             }
             this.diver.getLookControl().setLookAt(target, 35.0F, 35.0F);

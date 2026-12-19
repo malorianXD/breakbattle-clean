@@ -1199,6 +1199,75 @@ public final class BrassDiverGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = TEMPLATE, batch = "zPressureBatch", timeoutTicks = 60)
+    public static void pressureResetVentsThroughWallAfter100BlockedTicks(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        for (int x = 16; x <= 18; x++) {
+            for (int y = 2; y <= 5; y++) {
+                helper.setBlock(new BlockPos(x, y, 19), Blocks.STONE);
+                helper.setBlock(new BlockPos(x, y, 20), Blocks.AIR);
+                helper.setBlock(new BlockPos(x, y, 21), Blocks.AIR);
+            }
+        }
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        ServerPlayer player = spawnServerPlayer(helper, new BlockPos(15, 2, 21));
+        float initialHealth = player.getHealth();
+        try {
+            setInt(diver, "globalCooldown", 0);
+            setInt(diver, "crushCooldown", 0);
+            setInt(diver, "harpoonCooldown", 0);
+            setInt(diver, "burstCooldown", 0);
+            diver.setTarget(player);
+            Method tick = BrassDiverEntity.class.getDeclaredMethod("tickPressureReset");
+            tick.setAccessible(true);
+            for (int i = 0; i < BrassDiverEntity.PRESSURE_RESET_BLOCKED_TICKS; i++) {
+                tick.invoke(diver);
+            }
+            if (!check(helper, !diver.isPressureVenting() && player.getHealth() == initialHealth
+                            && !player.hasEffect(MobEffects.DARKNESS),
+                    "Pressure reset fired at exactly 100 blocked ticks", diver)) {
+                return;
+            }
+
+            tick.invoke(diver);
+            MobEffectInstance darkness = player.getEffect(MobEffects.DARKNESS);
+            MobEffectInstance confusion = player.getEffect(MobEffects.CONFUSION);
+            float firstDamage = initialHealth - player.getHealth();
+            if (!check(helper, diver.isPressureVenting()
+                            && BrassDiverEntity.PRESSURE_VENT_DAMAGE == 2.0F
+                            && firstDamage > 0.0F && firstDamage <= 2.01F
+                            && darkness != null && darkness.getDuration() == 80
+                            && confusion != null && confusion.getDuration() == 100,
+                    "Pressure vent did not apply its wall-crossing effects on tick 101", player)) {
+                return;
+            }
+
+            float healthBeforeInterval = player.getHealth();
+            for (int i = 1; i < BrassDiverEntity.PRESSURE_VENT_DAMAGE_INTERVAL_TICKS; i++) {
+                tick.invoke(diver);
+            }
+            if (!check(helper, player.getHealth() == healthBeforeInterval,
+                    "Pressure vent damaged the player before two seconds elapsed", player)) {
+                return;
+            }
+            tick.invoke(diver);
+            float secondDamage = healthBeforeInterval - player.getHealth();
+            if (!check(helper, secondDamage > 0.0F && secondDamage <= 2.01F,
+                    "Pressure vent did not repeat suffocation damage after two seconds", player)) {
+                return;
+            }
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise pressure reset: " + exception, diver);
+            return;
+        } finally {
+            diver.discard();
+            if (!player.isRemoved()) {
+                level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            }
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = TEMPLATE, timeoutTicks = 120)
     public static void combatGoalUsesCrush(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawn(ModEntities.BRASS_DIVER.get(), DIVER_POS);
