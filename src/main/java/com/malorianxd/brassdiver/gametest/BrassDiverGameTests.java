@@ -877,7 +877,7 @@ public final class BrassDiverGameTests {
         });
     }
 
-    @GameTest(template = TEMPLATE, batch = "corruptedBatch", timeoutTicks = 60)
+    @GameTest(template = TEMPLATE, batch = "zCorruptedBatch", timeoutTicks = 60)
     public static void corruptedVariantBoundariesAndRegistry(GameTestHelper helper) {
         BrassDiverEntity ordinary = BrassDiverDirectorSpawner.createDiver(helper.getLevel(), 0.0F);
         BrassDiverEntity corrupted = BrassDiverDirectorSpawner.createDiver(helper.getLevel(), 1.0F);
@@ -905,12 +905,15 @@ public final class BrassDiverGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = TEMPLATE, batch = "corruptedBatch", timeoutTicks = 60)
+    @GameTest(template = TEMPLATE, batch = "zCorruptedBatch", timeoutTicks = 60)
     public static void corruptedChainShockAndSharpImpulse(GameTestHelper helper) {
         CorruptedBrassDiverEntity diver = helper.spawnWithNoFreeWill(
                 ModEntities.BROKEN_SPEAR.get(), DIVER_POS);
         IronGolem target = target(helper, new BlockPos(17, 2, 7));
         try {
+            // Match HarpoonEntity's real sequence: physical damage first,
+            // then attachChain's independent discharge bonus.
+            target.hurt(DamageSource.mobAttack(diver), BrassDiverEntity.CHAIN_DAMAGE);
             float beforeAttach = target.getHealth();
             if (!check(helper, diver.attachChain(target), "Could not attach the corrupted chain", diver)
                     || !check(helper, target.getHealth() < beforeAttach,
@@ -951,7 +954,7 @@ public final class BrassDiverGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = TEMPLATE, batch = "corruptedBatch", timeoutTicks = 80)
+    @GameTest(template = TEMPLATE, batch = "zCorruptedBatch", timeoutTicks = 80)
     public static void corruptedOverpressureSlamTimeline(GameTestHelper helper) {
         CorruptedBrassDiverEntity diver = helper.spawnWithNoFreeWill(
                 ModEntities.BROKEN_SPEAR.get(), DIVER_POS);
@@ -1001,7 +1004,7 @@ public final class BrassDiverGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = TEMPLATE, batch = "corruptedBatch", timeoutTicks = 60)
+    @GameTest(template = TEMPLATE, batch = "zCorruptedBatch", timeoutTicks = 60)
     public static void corruptedLightFollowsAndCleansUp(GameTestHelper helper) {
         CorruptedBrassDiverEntity diver = helper.spawnWithNoFreeWill(
                 ModEntities.BROKEN_SPEAR.get(), DIVER_POS);
@@ -1040,7 +1043,7 @@ public final class BrassDiverGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = TEMPLATE, batch = "corruptedBatch", timeoutTicks = 60)
+    @GameTest(template = TEMPLATE, batch = "zCorruptedBatch", timeoutTicks = 60)
     public static void corruptedSpoolDropsWithoutPlayer(GameTestHelper helper) {
         CorruptedBrassDiverEntity diver = helper.spawnWithNoFreeWill(
                 ModEntities.BROKEN_SPEAR.get(), DIVER_POS);

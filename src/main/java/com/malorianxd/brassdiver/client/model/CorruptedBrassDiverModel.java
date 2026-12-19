@@ -54,7 +54,7 @@ public final class CorruptedBrassDiverModel extends BrassDiverModel<CorruptedBra
             float pitch = 0.10F * Mth.sin(t * ((float) Math.PI));
             float roll = 0.08F * Mth.cos(t * ((float) Math.PI) * 2.0F);
             CubeListBuilder cube = CubeListBuilder.create()
-                    .texOffs(i % 2 == 0 ? 0 : 0, i % 2 == 0 ? 64 : 192)
+                    .texOffs(0, i % 2 == 0 ? 64 : 192)
                     .addBox(-1.8F, -1.8F, -2.5F, 3.6F, 3.6F, 5.0F,
                             new CubeDeformation(i % 2 == 0 ? 0.28F : 0.0F));
             PartDefinition segment = helmet.addOrReplaceChild(

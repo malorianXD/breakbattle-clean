@@ -214,6 +214,10 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
         if (target == null || !target.isAlive() || this.level.isClientSide) {
             return;
         }
+        // The hook's physical hit and this discharge are separate damage
+        // events.  Vanilla would otherwise discard the 3.0F bonus whenever it
+        // follows the 7.0F hit inside the same invulnerableTime window.
+        target.invulnerableTime = 0;
         target.hurt(DamageSource.mobAttack(this), CHAIN_SHOCK_DAMAGE);
         target.setSecondsOnFire(CHAIN_SHOCK_FIRE_SECONDS);
         if (this.level instanceof ServerLevel) {
