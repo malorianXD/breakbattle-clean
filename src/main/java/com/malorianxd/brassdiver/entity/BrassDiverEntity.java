@@ -97,6 +97,15 @@ public class BrassDiverEntity extends Monster {
     public static final float PRESSURE_VENT_DAMAGE = 2.0F;
     public static final int PRESSURE_VENT_DARKNESS_TICKS = 80;
     public static final int PRESSURE_VENT_CONFUSION_TICKS = 100;
+    public static final double TUNNEL_GRAB_MIN_RANGE = 1.5D;
+    public static final double TUNNEL_GRAB_MAX_RANGE = 3.5D;
+    public static final double TUNNEL_GRAB_HOLD_DISTANCE = 2.2D;
+    public static final int TUNNEL_GRAB_DURATION_TICKS = 35;
+    public static final int TUNNEL_GRAB_HIT_TICK = 10;
+    public static final int TUNNEL_GRAB_HOLD_TICKS = 20;
+    public static final int TUNNEL_GRAB_THROW_TICK = TUNNEL_GRAB_HIT_TICK + TUNNEL_GRAB_HOLD_TICKS;
+    public static final float TUNNEL_GRAB_DAMAGE = 8.0F;
+    private static final int NO_GRABBED_TARGET = -1;
 
     private static final EntityDataAccessor<Integer> DATA_ATTACK_ID =
             SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
@@ -107,6 +116,8 @@ public class BrassDiverEntity extends Monster {
     private static final EntityDataAccessor<Integer> DATA_CHAIN_TARGET_ID =
             SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_CHAIN_PROJECTILE_ID =
+            SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_GRABBED_TARGET_ID =
             SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
 
     protected int globalCooldown;
@@ -172,16 +183,18 @@ public class BrassDiverEntity extends Monster {
         this.entityData.define(DATA_ATTACK_RECOVERY_TICK, NO_ATTACK_RECOVERY);
         this.entityData.define(DATA_CHAIN_TARGET_ID, NO_CHAIN_ID);
         this.entityData.define(DATA_CHAIN_PROJECTILE_ID, NO_CHAIN_ID);
+        this.entityData.define(DATA_GRABBED_TARGET_ID, NO_GRABBED_TARGET);
     }
 
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
-        this.goalSelector.addGoal(1, new DiverDoorBashGoal(this));
-        this.goalSelector.addGoal(2, new DiverCombatGoal(this));
-        this.goalSelector.addGoal(3, new WaterAvoidingRandomStrollGoal(this, 0.65D));
-        this.goalSelector.addGoal(4, new LookAtPlayerGoal(this, Player.class, 12.0F));
-        this.goalSelector.addGoal(5, new RandomLookAroundGoal(this));
+        this.goalSelector.addGoal(1, new DiverTunnelGrabGoal(this));
+        this.goalSelector.addGoal(2, new DiverDoorBashGoal(this));
+        this.goalSelector.addGoal(3, new DiverCombatGoal(this));
+        this.goalSelector.addGoal(4, new WaterAvoidingRandomStrollGoal(this, 0.65D));
+        this.goalSelector.addGoal(5, new LookAtPlayerGoal(this, Player.class, 12.0F));
+        this.goalSelector.addGoal(6, new RandomLookAroundGoal(this));
 
         this.targetSelector.addGoal(1, new HurtByTargetGoal(this));
         this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, true));
@@ -647,6 +660,7 @@ public class BrassDiverEntity extends Monster {
     public void die(DamageSource source) {
         if (!this.level.isClientSide) {
             this.releaseChain(false);
+            this.entityData.set(DATA_GRABBED_TARGET_ID, NO_GRABBED_TARGET);
         }
         super.die(source);
     }
@@ -778,6 +792,11 @@ public class BrassDiverEntity extends Monster {
         return this.entityData.get(DATA_ATTACK_RECOVERY_TICK);
     }
 
+    /** The player currently held by TUNNEL_GRAB, or -1 when the hand is empty. */
+    public int getGrabbedTargetId() {
+        return this.entityData.get(DATA_GRABBED_TARGET_ID);
+    }
+
     protected void setAttackTick(int tick) {
         this.entityData.set(DATA_ATTACK_TICK, tick);
     }
@@ -824,12 +843,17 @@ public class BrassDiverEntity extends Monster {
         this.entityData.set(DATA_ATTACK_RECOVERY_TICK, NO_ATTACK_RECOVERY);
         this.entityData.set(DATA_ATTACK_TICK, 0);
         this.entityData.set(DATA_ATTACK_ID, attack.id);
+        if (attack != AttackType.TUNNEL_GRAB) {
+            this.entityData.set(DATA_GRABBED_TARGET_ID, NO_GRABBED_TARGET);
+        }
         this.level.broadcastEntityEvent(this, (byte) attack.eventId);
         this.playAttackStartSound(attack);
     }
 
     protected void playAttackStartSound(AttackType attack) {
-        if (attack != AttackType.HARPOON) {
+        if (attack == AttackType.TUNNEL_GRAB) {
+            this.playSound(ModSounds.IDLE_BREATH.get(), 1.25F, 0.48F);
+        } else if (attack != AttackType.HARPOON) {
             this.playSound(this.getValveSound(), 0.8F,
                     attack == AttackType.PRESSURE_BURST ? 0.62F : 0.72F);
         }
@@ -847,6 +871,10 @@ public class BrassDiverEntity extends Monster {
             case DOOR_BASH:
                 this.globalCooldown = 18;
                 break;
+            case TUNNEL_GRAB:
+                this.globalCooldown = 30;
+                this.entityData.set(DATA_GRABBED_TARGET_ID, NO_GRABBED_TARGET);
+                break;
             case PRESSURE_BURST:
             case OVERPRESSURE_SLAM:
                 this.burstCooldown = 125;
@@ -859,6 +887,9 @@ public class BrassDiverEntity extends Monster {
 
     protected void cancelAttack() {
         this.globalCooldown = Math.max(this.globalCooldown, ATTACK_RECOVERY_TICKS);
+        if (this.getAttackType() == AttackType.TUNNEL_GRAB) {
+            this.entityData.set(DATA_GRABBED_TARGET_ID, NO_GRABBED_TARGET);
+        }
         this.beginAttackRecovery();
     }
 
@@ -884,6 +915,7 @@ public class BrassDiverEntity extends Monster {
         this.entityData.set(DATA_ATTACK_ID, AttackType.NONE.id);
         this.entityData.set(DATA_ATTACK_TICK, 0);
         this.entityData.set(DATA_ATTACK_RECOVERY_TICK, NO_ATTACK_RECOVERY);
+        this.entityData.set(DATA_GRABBED_TARGET_ID, NO_GRABBED_TARGET);
     }
 
     protected void performAttack(AttackType attack, LivingEntity target) {
@@ -901,11 +933,148 @@ public class BrassDiverEntity extends Monster {
             case DOOR_BASH:
                 this.performDoorBash();
                 break;
+            case TUNNEL_GRAB:
+                if (target instanceof Player) {
+                    this.entityData.set(DATA_GRABBED_TARGET_ID, target.getId());
+                }
+                break;
             case PRESSURE_BURST:
                 this.performPressureBurst();
                 break;
             default:
                 break;
+        }
+    }
+
+    /**
+     * A player must be inside a two-block-high, horizontally confined opening.
+     * The diver's own box is tested against blocks only: the player standing in
+     * the opening must not make the fit test fail by itself.
+     */
+    public boolean canTunnelGrab(Player player) {
+        if (player == null || !player.isAlive() || player.isRemoved() || player.isSpectator()
+                || player.level != this.level || player.getBbHeight() > 2.0F) {
+            return false;
+        }
+        double distance = this.distanceTo(player);
+        if (distance < TUNNEL_GRAB_MIN_RANGE || distance > TUNNEL_GRAB_MAX_RANGE) {
+            return false;
+        }
+        BlockPos feet = player.blockPosition();
+        BlockPos head = feet.above();
+        if (!this.isSolidGrabBlock(feet.below()) || !this.isSolidGrabBlock(feet.above(2))
+                || !this.isGrabBlockEmpty(feet) || !this.isGrabBlockEmpty(head)) {
+            return false;
+        }
+        boolean confinedX = (this.isSolidGrabBlock(feet.west()) && this.isSolidGrabBlock(feet.east()))
+                || (this.isSolidGrabBlock(head.west()) && this.isSolidGrabBlock(head.east()));
+        boolean confinedZ = (this.isSolidGrabBlock(feet.north()) && this.isSolidGrabBlock(feet.south()))
+                || (this.isSolidGrabBlock(head.north()) && this.isSolidGrabBlock(head.south()));
+        if (!confinedX && !confinedZ) {
+            return false;
+        }
+        AABB diverBox = this.getBoundingBox().move(player.position().subtract(this.position()));
+        if (!this.hasGrabBlockCollision(diverBox)) {
+            return false;
+        }
+        return this.hasDirectGrabAccess(player.getEyePosition())
+                && this.hasDirectGrabAccess(player.position().add(0.0D, player.getBbHeight() * 0.5D, 0.0D));
+    }
+
+    private boolean isSolidGrabBlock(BlockPos pos) {
+        return !this.level.getBlockState(pos).getCollisionShape(this.level, pos).isEmpty();
+    }
+
+    private boolean isGrabBlockEmpty(BlockPos pos) {
+        return this.level.getBlockState(pos).getCollisionShape(this.level, pos).isEmpty();
+    }
+
+    private boolean hasGrabBlockCollision(AABB box) {
+        for (VoxelShape shape : this.level.getBlockCollisions(null, box)) {
+            if (!shape.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasDirectGrabAccess(Vec3 targetPoint) {
+        ClipContext context = new ClipContext(this.getEyePosition(), targetPoint,
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this);
+        return this.level.clip(context).getType() == HitResult.Type.MISS;
+    }
+
+    private boolean isValidGrabbedPlayer(Player player) {
+        return player != null && player.isAlive() && !player.isRemoved() && !player.isSpectator()
+                && player.level == this.level;
+    }
+
+    /** The held player's center is 2.2 blocks in front of the diver's visor. */
+    private Vec3 getTunnelGrabHoldPosition(Player player) {
+        Vec3 center = this.getEyePosition().add(this.horizontalViewVector().scale(TUNNEL_GRAB_HOLD_DISTANCE));
+        return center.subtract(0.0D, player.getBbHeight() * 0.5D, 0.0D);
+    }
+
+    /** Smoothly pull the player to the visor and reject client-side escape input. */
+    protected void holdTunnelGrabbedPlayer(Player player) {
+        if (!this.isValidGrabbedPlayer(player)) {
+            return;
+        }
+        Vec3 current = player.position();
+        Vec3 desired = this.getTunnelGrabHoldPosition(player);
+        Vec3 next = current.lerp(desired, 0.32D);
+        Vec3 motion = next.subtract(current);
+        player.setPos(next);
+        player.setDeltaMovement(motion);
+        if (player instanceof ServerPlayer) {
+            ServerPlayer serverPlayer = (ServerPlayer) player;
+            // A large correction is an absolute position update; ordinary
+            // interpolation remains velocity-driven and smoothly replicated.
+            if (current.distanceTo(desired) > 0.45D && serverPlayer.connection != null) {
+                serverPlayer.connection.teleport(next.x, next.y, next.z,
+                        serverPlayer.getYRot(), serverPlayer.getXRot());
+                serverPlayer.setDeltaMovement(motion);
+            }
+        }
+        this.syncTunnelGrabMotion(player);
+        if (this.getAttackTick() % 10 == 0) {
+            this.playSound(ModSounds.IDLE_BREATH.get(), 1.35F, 0.42F);
+        }
+    }
+
+    /** Throw away from the diver, back along the tunnel/out of its cover. */
+    protected void throwTunnelGrabbedPlayer(Player player, Vec3 direction) {
+        if (!this.isValidGrabbedPlayer(player)) {
+            this.entityData.set(DATA_GRABBED_TARGET_ID, NO_GRABBED_TARGET);
+            return;
+        }
+        Vec3 horizontal = new Vec3(direction.x, 0.0D, direction.z);
+        if (horizontal.lengthSqr() < 1.0E-6D) {
+            horizontal = this.horizontalViewVector();
+        } else {
+            horizontal = horizontal.normalize();
+        }
+        player.hurt(DamageSource.mobAttack(this), TUNNEL_GRAB_DAMAGE);
+        // LivingEntity.knockback subtracts the supplied vector. Supplying the
+        // inverse direction therefore throws the player away from the diver.
+        player.knockback(1.15D, -horizontal.x, -horizontal.z);
+        Vec3 knocked = player.getDeltaMovement();
+        player.setDeltaMovement(knocked.x + horizontal.x * 0.35D,
+                Math.max(0.55D, knocked.y + 0.20D), knocked.z + horizontal.z * 0.35D);
+        this.syncTunnelGrabMotion(player);
+        this.entityData.set(DATA_GRABBED_TARGET_ID, NO_GRABBED_TARGET);
+        this.playSound(this.getCrushSound(), 1.1F, 0.58F);
+    }
+
+    private void syncTunnelGrabMotion(Player player) {
+        player.hurtMarked = true;
+        player.hasImpulse = true;
+        player.fallDistance = 0.0F;
+        if (player instanceof ServerPlayer) {
+            ServerPlayer serverPlayer = (ServerPlayer) player;
+            if (serverPlayer.connection != null) {
+                serverPlayer.connection.send(new ClientboundSetEntityMotionPacket(serverPlayer));
+            }
         }
     }
 
@@ -1221,7 +1390,8 @@ public class BrassDiverEntity extends Monster {
         HARPOON(2, 44, 20, 61),
         PRESSURE_BURST(3, 52, 26, 62),
         OVERPRESSURE_SLAM(4, 40, 12, 63),
-        DOOR_BASH(5, 30, 12, 64);
+        DOOR_BASH(5, 30, 12, 64),
+        TUNNEL_GRAB(6, TUNNEL_GRAB_DURATION_TICKS, TUNNEL_GRAB_HIT_TICK, 65);
 
         private final int id;
         private final int duration;
@@ -1255,6 +1425,100 @@ public class BrassDiverEntity extends Monster {
                 }
             }
             return NONE;
+        }
+    }
+
+    /** Server-authoritative tunnel grab; the client receives the attack and target IDs. */
+    private static final class DiverTunnelGrabGoal extends Goal {
+        private final BrassDiverEntity diver;
+        private Player player;
+        private Vec3 throwDirection = Vec3.ZERO;
+        private int attackTick;
+        private boolean thrown;
+
+        private DiverTunnelGrabGoal(BrassDiverEntity diver) {
+            this.diver = diver;
+            this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
+        }
+
+        @Override
+        public boolean canUse() {
+            LivingEntity target = this.diver.getTarget();
+            return this.diver.isAlive() && !this.diver.isChaining() && !this.diver.isPressureVenting()
+                    && this.diver.getAttackType() == AttackType.NONE && this.diver.globalCooldown <= 0
+                    && target instanceof Player && this.diver.canTunnelGrab((Player) target);
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return this.diver.isAlive() && this.player != null && this.diver.isValidGrabbedPlayer(this.player)
+                    && this.diver.getTarget() == this.player
+                    && this.diver.getAttackType() == AttackType.TUNNEL_GRAB
+                    && this.diver.getAttackRecoveryTick() < 0;
+        }
+
+        @Override
+        public boolean isInterruptable() {
+            return false;
+        }
+
+        @Override
+        public boolean requiresUpdateEveryTick() {
+            return true;
+        }
+
+        @Override
+        public void start() {
+            this.player = (Player) this.diver.getTarget();
+            this.attackTick = 0;
+            this.thrown = false;
+            Vec3 offset = this.player.position().subtract(this.diver.position());
+            this.throwDirection = new Vec3(offset.x, 0.0D, offset.z);
+            if (this.throwDirection.lengthSqr() < 1.0E-6D) {
+                this.throwDirection = this.diver.horizontalViewVector();
+            } else {
+                this.throwDirection = this.throwDirection.normalize();
+            }
+            this.diver.getNavigation().stop();
+            this.diver.beginAttack(AttackType.TUNNEL_GRAB);
+            this.diver.entityData.set(DATA_GRABBED_TARGET_ID, this.player.getId());
+        }
+
+        @Override
+        public void tick() {
+            if (this.player == null) {
+                return;
+            }
+            this.diver.getNavigation().stop();
+            this.diver.getLookControl().setLookAt(this.player, 35.0F, 35.0F);
+            this.attackTick++;
+            this.diver.setAttackTick(this.attackTick);
+            if (this.attackTick == AttackType.TUNNEL_GRAB.hitTick) {
+                this.diver.performAttack(AttackType.TUNNEL_GRAB, this.player);
+            }
+            if (this.attackTick >= AttackType.TUNNEL_GRAB.hitTick
+                    && this.attackTick < AttackType.TUNNEL_GRAB.hitTick + TUNNEL_GRAB_HOLD_TICKS) {
+                this.diver.holdTunnelGrabbedPlayer(this.player);
+            }
+            if (!this.thrown && this.attackTick >= TUNNEL_GRAB_THROW_TICK) {
+                this.thrown = true;
+                this.diver.throwTunnelGrabbedPlayer(this.player, this.throwDirection);
+            }
+            if (this.attackTick >= AttackType.TUNNEL_GRAB.duration) {
+                this.diver.finishAttack(AttackType.TUNNEL_GRAB);
+            }
+        }
+
+        @Override
+        public void stop() {
+            if (this.diver.getAttackType() == AttackType.TUNNEL_GRAB
+                    && this.diver.getAttackRecoveryTick() < 0) {
+                this.diver.cancelAttack();
+            }
+            this.diver.entityData.set(DATA_GRABBED_TARGET_ID, NO_GRABBED_TARGET);
+            this.player = null;
+            this.attackTick = 0;
+            this.thrown = false;
         }
     }
 

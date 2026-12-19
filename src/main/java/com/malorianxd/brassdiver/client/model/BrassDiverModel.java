@@ -337,6 +337,8 @@ public class BrassDiverModel<T extends BrassDiverEntity> extends EntityModel<T> 
                 animateHarpoon(attackProgress);
             } else if (attack == BrassDiverEntity.AttackType.DOOR_BASH) {
                 animateDoorBash(attackProgress, ageInTicks);
+            } else if (attack == BrassDiverEntity.AttackType.TUNNEL_GRAB) {
+                animateTunnelGrab(attackProgress, ageInTicks);
             } else if (attack == BrassDiverEntity.AttackType.PRESSURE_BURST) {
                 animatePressureBurst(attackProgress, ageInTicks);
             }
@@ -410,6 +412,24 @@ public class BrassDiverModel<T extends BrassDiverEntity> extends EntityModel<T> 
         this.helmet.xRot += 0.18F * strike;
         float shake = impact * (1.0F - smooth(0.46F, 0.62F, t));
         this.helmet.zRot += Mth.sin(ageInTicks * 2.6F) * 0.07F * shake;
+    }
+
+    private void animateTunnelGrab(float t, float ageInTicks) {
+        float reach = smooth(0.0F, 0.30F, t) * (1.0F - smooth(0.82F, 1.0F, t));
+        float hold = smooth(0.28F, 0.40F, t) * (1.0F - smooth(0.82F, 0.94F, t));
+        float throwBack = smooth(0.84F, 0.94F, t);
+        // The body itself crouches; root motion is not used as a substitute.
+        this.body.xRot += 0.52F * reach + 0.16F * hold - 0.20F * throwBack;
+        this.root.y += 0.85F * reach + 0.25F * hold;
+        this.leftArm.xRot = lerp(this.leftArm.xRot, -1.72F, reach);
+        this.leftArm.zRot = lerp(this.leftArm.zRot, -0.28F, reach);
+        this.leftElbow.xRot = lerp(this.leftElbow.xRot, -0.12F, reach);
+        this.leftArm.xRot += 0.42F * throwBack;
+        this.rightArm.xRot = lerp(this.rightArm.xRot, 0.38F, hold);
+        this.rightArm.zRot = lerp(this.rightArm.zRot, 0.42F, hold);
+        this.helmet.xRot += 0.18F * reach - 0.12F * throwBack;
+        this.helmet.zRot += Mth.sin(ageInTicks * 1.7F) * 0.045F * hold;
+        this.valve.yRot += ageInTicks * 0.08F * hold;
     }
 
     private void animatePressureBurst(float t, float ageInTicks) {
