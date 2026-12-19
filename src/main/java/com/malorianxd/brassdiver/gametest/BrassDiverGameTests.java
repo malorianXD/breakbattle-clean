@@ -915,14 +915,18 @@ public final class BrassDiverGameTests {
         IronGolem target = target(helper, new BlockPos(17, 2, 7));
         try {
             // Match HarpoonEntity's real sequence: physical damage first,
-            // then attachChain's independent discharge bonus.
+            // then attachChain's effects-only discharge.
             target.hurt(DamageSource.mobAttack(diver), BrassDiverEntity.CHAIN_DAMAGE);
             float beforeAttach = target.getHealth();
+            target.setDeltaMovement(Vec3.ZERO);
             if (!check(helper, diver.attachChain(target), "Could not attach the corrupted chain", diver)
-                    || !check(helper, target.getHealth() < beforeAttach,
-                            "Chain attachment did not apply shock damage", target)
-                    || !check(helper, target.getRemainingFireTicks() > 0,
-                            "Chain attachment did not ignite the target", target)) {
+                    || !check(helper, Float.compare(target.getHealth(), beforeAttach) == 0,
+                            "Chain attachment applied separate shock damage", target)
+                    || !check(helper, vecClose(target.getDeltaMovement(), Vec3.ZERO),
+                            "Chain attachment applied shock knockback", target)
+                    || !check(helper, target.getRemainingFireTicks()
+                                    == CorruptedBrassDiverEntity.CHAIN_SHOCK_FIRE_SECONDS * 20,
+                            "Chain attachment did not ignite the target for two seconds", target)) {
                 return;
             }
             Method pull = CorruptedBrassDiverEntity.class.getDeclaredMethod(
@@ -931,18 +935,40 @@ public final class BrassDiverGameTests {
             pull.invoke(diver, target, new Vec3(3.0D, 0.0D, 4.0D));
             Vec3 motion = target.getDeltaMovement();
             if (!check(helper, Math.abs(motion.x - 0.81D) < 1.0E-6D
-                            && Math.abs(motion.y - 0.55D) < 1.0E-6D
+                            && Math.abs(motion.y - CorruptedBrassDiverEntity.CHAIN_IMPULSE_Y_CAP) < 1.0E-6D
                             && Math.abs(motion.z - 1.08D) < 1.0E-6D,
-                    "Corrupted chain impulse is not 1.35/0.55/1.35: " + motion, target)) {
+                    "Corrupted chain impulse is not 1.35/0.35/1.35: " + motion, target)) {
+                return;
+            }
+            // A repeated pull may retain the capped lift, but may not add a
+            // second upward impulse on top of it.
+            pull.invoke(diver, target, new Vec3(3.0D, 0.0D, 4.0D));
+            Vec3 repeated = target.getDeltaMovement();
+            if (!check(helper, Math.abs(repeated.y - CorruptedBrassDiverEntity.CHAIN_IMPULSE_Y_CAP) < 1.0E-6D
+                            && Math.abs(repeated.x - 0.81D) < 1.0E-6D
+                            && Math.abs(repeated.z - 1.08D) < 1.0E-6D,
+                    "Repeated corrupted pull added vertical impulse: " + repeated, target)) {
+                return;
+            }
+            // Even an externally supplied, already excessive Y is clamped.
+            target.setDeltaMovement(new Vec3(0.0D, 4.0D, 0.0D));
+            pull.invoke(diver, target, new Vec3(3.0D, 0.0D, 4.0D));
+            if (!check(helper, Math.abs(target.getDeltaMovement().y
+                            - CorruptedBrassDiverEntity.CHAIN_IMPULSE_Y_CAP) < 1.0E-6D,
+                    "Corrupted pull did not clamp incoming Y", target)) {
                 return;
             }
             float beforeRelease = target.getHealth();
+            Vec3 beforeReleaseMotion = new Vec3(0.25D, 0.10D, -0.25D);
+            target.setDeltaMovement(beforeReleaseMotion);
             Method release = BrassDiverEntity.class.getDeclaredMethod("releaseChain", boolean.class);
             release.setAccessible(true);
             release.invoke(diver, true);
             if (!check(helper, !diver.isChaining(), "Corrupted chain did not release", diver)
-                    || !check(helper, target.getHealth() < beforeRelease,
-                            "Chain rupture did not apply its shock damage", target)
+                    || !check(helper, Float.compare(target.getHealth(), beforeRelease) == 0,
+                            "Chain rupture applied separate shock damage", target)
+                    || !check(helper, vecClose(target.getDeltaMovement(), beforeReleaseMotion),
+                            "Chain rupture applied shock knockback", target)
                     || !check(helper, target.getRemainingFireTicks() > 0,
                             "Chain rupture did not refresh fire", target)) {
                 return;

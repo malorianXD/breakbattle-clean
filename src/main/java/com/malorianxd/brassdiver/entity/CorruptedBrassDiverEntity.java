@@ -35,10 +35,11 @@ import java.util.List;
  * the mid-range pressure attack and the corrupted presentation/effects.
  */
 public class CorruptedBrassDiverEntity extends BrassDiverEntity {
-    public static final float CHAIN_SHOCK_DAMAGE = 3.0F;
     public static final int CHAIN_SHOCK_FIRE_SECONDS = 2;
     public static final double CHAIN_IMPULSE_HORIZONTAL = 1.35D;
+    /** Requested lift before the hard ceiling below is applied. */
     public static final double CHAIN_IMPULSE_Y = 0.55D;
+    public static final double CHAIN_IMPULSE_Y_CAP = 0.35D;
 
     public static final double SLAM_MIN_RANGE = 4.5D;
     public static final double SLAM_MAX_RANGE = 9.0D;
@@ -189,10 +190,12 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
             pullVec = pullVec.normalize();
         }
         // A snapped winch is a single violent impulse, not the base diver's
-        // per-tick lerp.  The vertical component is intentionally fixed.
+        // per-tick lerp.  Include incoming vertical motion so an already
+        // launched target cannot bypass the ceiling on the next pull.
+        double newDeltaY = target.getDeltaMovement().y + CHAIN_IMPULSE_Y;
         target.setDeltaMovement(
                 pullVec.x * CHAIN_IMPULSE_HORIZONTAL,
-                CHAIN_IMPULSE_Y,
+                Math.min(newDeltaY, CHAIN_IMPULSE_Y_CAP),
                 pullVec.z * CHAIN_IMPULSE_HORIZONTAL
         );
         this.syncChainImpulse(target);
@@ -214,11 +217,9 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
         if (target == null || !target.isAlive() || this.level.isClientSide) {
             return;
         }
-        // The hook's physical hit and this discharge are separate damage
-        // events.  Vanilla would otherwise discard the 3.0F bonus whenever it
-        // follows the 7.0F hit inside the same invulnerableTime window.
-        target.invulnerableTime = 0;
-        target.hurt(DamageSource.mobAttack(this), CHAIN_SHOCK_DAMAGE);
+        // The discharge is presentation and fire only.  In particular, do not
+        // call hurt here: vanilla hurt also applies knockback, which used to
+        // turn the chain closure into an unwanted physical explosion.
         target.setSecondsOnFire(CHAIN_SHOCK_FIRE_SECONDS);
         if (this.level instanceof ServerLevel) {
             ServerLevel serverLevel = (ServerLevel) this.level;
