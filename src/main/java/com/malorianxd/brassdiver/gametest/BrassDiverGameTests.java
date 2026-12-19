@@ -34,6 +34,8 @@ import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -387,6 +389,118 @@ public final class BrassDiverGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void diversRejectFriendlyFire(GameTestHelper helper) {
+        BrassDiverEntity attacker = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        BrassDiverEntity victim = helper.spawnWithNoFreeWill(
+                ModEntities.BRASS_DIVER.get(), new BlockPos(17, 2, 19)
+        );
+        float before = victim.getHealth();
+        attacker.setTarget(victim);
+        if (!check(helper, attacker.getTarget() == null,
+                        "A diver accepted another diver as its target", attacker)
+                || !check(helper, !attacker.canAttack(victim) && !victim.canAttack(attacker),
+                        "Diver-vs-diver melee targeting was not rejected", attacker)
+                || !check(helper, !attacker.attachChain(victim),
+                        "A diver attached a chain to another diver", attacker)
+                || !check(helper, !victim.hurt(DamageSource.mobAttack(attacker), 7.0F),
+                        "Direct diver-vs-diver damage was not rejected", victim)) {
+            return;
+        }
+
+        try {
+            invoke(attacker, "performCrush");
+            invoke(attacker, "performHarpoon", new Class<?>[]{LivingEntity.class}, victim);
+            invoke(attacker, "performPressureBurst");
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise diver friendly-fire guards: " + exception, attacker);
+            return;
+        }
+        if (!check(helper, victim.getHealth() == before,
+                        "Crush, harpoon or pressure burst damaged another diver", victim)
+                || !check(helper, !victim.hasEffect(MobEffects.MOVEMENT_SLOWDOWN)
+                                && !victim.hasEffect(MobEffects.DIG_SLOWDOWN)
+                                && !victim.hasEffect(MobEffects.WEAKNESS),
+                        "A diver attack applied effects to another diver", victim)
+                || !check(helper, !attacker.isChaining() && attacker.getChainEndpoint() == null,
+                        "A diver harpoon spawned or attached despite the friendly-fire guard", attacker)) {
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void glassAllowsSightButStoneBlocksIt(GameTestHelper helper) {
+        BrassDiverEntity observer = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        BrassDiverEntity target = helper.spawnWithNoFreeWill(
+                ModEntities.BRASS_DIVER.get(), new BlockPos(17, 2, 21)
+        );
+        for (int x = 16; x <= 18; x++) {
+            for (int y = 2; y <= 6; y++) {
+                helper.setBlock(new BlockPos(x, y, 19), Blocks.GLASS);
+            }
+        }
+        if (!check(helper, observer.hasLineOfSight(target),
+                "Glass incorrectly blocked the diver's line of sight", observer)) {
+            return;
+        }
+        for (int x = 16; x <= 18; x++) {
+            for (int y = 2; y <= 6; y++) {
+                helper.setBlock(new BlockPos(x, y, 19), Blocks.STONE);
+            }
+        }
+        if (!check(helper, !observer.hasLineOfSight(target),
+                "An ordinary solid wall did not block the diver's line of sight", observer)) {
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void sprintNoiseInvestigatesSavedPositionWithoutAggro(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        Player player = helper.makeMockPlayer();
+        BlockPos playerPos = helper.absolutePos(new BlockPos(17, 2, 21));
+        player.setPos(playerPos.getX() + 0.5D, playerPos.getY(), playerPos.getZ() + 0.5D);
+        for (int x = 16; x <= 18; x++) {
+            for (int y = 2; y <= 6; y++) {
+                helper.setBlock(new BlockPos(x, y, 19), Blocks.STONE);
+            }
+        }
+
+        try {
+            player.setSprinting(false);
+            player.setOnGround(false);
+            player.setDeltaMovement(0.0D, 0.5D, 0.0D);
+            MinecraftForge.EVENT_BUS.post(new TickEvent.PlayerTickEvent(TickEvent.Phase.END, player));
+            if (!check(helper, getField(diver, "heardNoise") == null,
+                    "A non-sprinting jump emitted diver investigation noise", diver)) {
+                return;
+            }
+
+            player.setSprinting(true);
+            player.setOnGround(true);
+            player.setDeltaMovement(Vec3.ZERO);
+            MinecraftForge.EVENT_BUS.post(new TickEvent.PlayerTickEvent(TickEvent.Phase.END, player));
+            Vec3 heard = (Vec3) getField(diver, "heardNoise");
+            BlockPos navigationTarget = diver.getNavigation().getTargetPos();
+            if (!check(helper, heard != null && heard.distanceToSqr(player.position()) < 1.0E-6D
+                            && heard.z > diver.getZ(),
+                    "Sprint noise did not save the actual world-space noise position", diver)
+                    || !check(helper, navigationTarget != null
+                                    && navigationTarget.getZ() > diver.blockPosition().getZ(),
+                            "Noise investigation did not path toward the saved position", diver)
+                    || !check(helper, diver.getTarget() == null,
+                            "Noise through a solid wall caused direct target aggro", diver)) {
+                return;
+            }
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not inspect noise investigation state: " + exception, diver);
+            return;
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = TEMPLATE, batch = "directorBatch", timeoutTicks = 60)
     public static void directorTimerWeatherAndViewRules(GameTestHelper helper) {
         RandomSource random = RandomSource.create(991737L);
@@ -693,6 +807,12 @@ public final class BrassDiverGameTests {
         Field field = BrassDiverEntity.class.getDeclaredField(name);
         field.setAccessible(true);
         field.setInt(diver, value);
+    }
+
+    private static Object getField(BrassDiverEntity diver, String name) throws ReflectiveOperationException {
+        Field field = BrassDiverEntity.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(diver);
     }
 
     /** Stateless deterministic random: angle 0, distance offset 0, chance roll 0. */

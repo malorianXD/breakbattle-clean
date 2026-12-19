@@ -14,6 +14,7 @@ import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -90,6 +91,14 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         this.leftFoot = this.leftKnee.getChild("left_foot");
         this.rightFoot = this.rightKnee.getChild("right_foot");
         this.harpoon = this.rightElbow.getChild("harpoon");
+    }
+
+    @Override
+    public RenderType renderType(ResourceLocation texture) {
+        // Cutout rendering ignores alpha blending, which made the dark glass
+        // opaque despite its PNG alpha. Opaque atlas texels remain fully opaque
+        // in this pass; only the deliberately translucent glass is blended.
+        return RenderType.entityTranslucent(texture);
     }
 
     /**
