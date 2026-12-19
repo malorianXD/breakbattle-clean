@@ -942,11 +942,14 @@ public final class BrassDiverGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    @GameTest(template = TEMPLATE, batch = "zStalkBatch", timeoutTicks = 60)
     public static void stalkEndsOnProximityEyeContactAndTimeout(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
         Player player = helper.makeMockPlayer();
         try {
+            // Keep the ray fixture above terrain so only the crosshair rules
+            // are under test, not an accidental surface occlusion.
+            diver.setPos(diver.getX(), 150.0D, diver.getZ());
             player.setPos(diver.getX() + 20.0D, diver.getY(), diver.getZ());
             player.setXRot(0.0F);
             player.setYRot(-90.0F); // Look away from the diver at -X.
@@ -967,7 +970,9 @@ public final class BrassDiverGameTests {
             player.setYRot(90.0F); // Look directly at the diver at -X.
             tick.invoke(diver);
             if (!check(helper, !diver.isStalking() && diver.getTarget() == player,
-                    "Direct crosshair contact did not start hunting", diver)) {
+                    "Direct crosshair contact did not start hunting: distance=" + diver.distanceTo(player)
+                            + ", los=" + diver.hasLineOfSight(player) + ", view=" + player.getViewVector(1.0F)
+                            + ", stalk=" + diver.getStalkTicks(), diver)) {
                 return;
             }
 
@@ -1213,10 +1218,13 @@ public final class BrassDiverGameTests {
                     "Common config defaults changed", null)
                     || !check(helper, ordinary.getMaxHealth() == 300.0F
                             && corrupted.getMaxHealth() == 300.0F
+                            && ordinary.getAttributeValue(Attributes.ATTACK_DAMAGE) == 17.0D
+                            && corrupted.getAttributeValue(Attributes.ATTACK_DAMAGE) == 17.0D
                             && ordinary.getHarpoonDamage() == 7.0F
                             && corrupted.getHarpoonDamage() == 7.0F,
                             "Configured attributes were not applied to newly created divers", corrupted)
-                    || !check(helper, ModSounds.CORRUPTED_AMBIENT.get() != null
+                    || !check(helper, ModSounds.POST_KILL_EXHALE.get() != null
+                            && ModSounds.CORRUPTED_AMBIENT.get() != null
                             && ModSounds.CORRUPTED_STEP.get() != null
                             && ModSounds.CORRUPTED_HURT.get() != null
                             && ModSounds.CORRUPTED_DEATH.get() != null
@@ -1399,7 +1407,6 @@ public final class BrassDiverGameTests {
     public static void pressureResetWallGasIsOptInAndNonDamaging(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         Difficulty previousDifficulty = level.getDifficulty();
-        boolean previousWallGas = BrassDiverCommonConfig.enableWallGas();
         level.getServer().setDifficulty(Difficulty.NORMAL, false);
         for (int x = 16; x <= 18; x++) {
             for (int y = 2; y <= 5; y++) {
@@ -1421,7 +1428,10 @@ public final class BrassDiverGameTests {
             Method tick = BrassDiverEntity.class.getDeclaredMethod("tickPressureReset");
             tick.setAccessible(true);
 
-            BrassDiverCommonConfig.ENABLE_WALL_GAS.set(false);
+            if (!check(helper, !BrassDiverCommonConfig.enableWallGas(),
+                    "Wall gas must be opt-in by default", null)) {
+                return;
+            }
             for (int i = 0; i <= BrassDiverEntity.PRESSURE_RESET_BLOCKED_TICKS; i++) {
                 tickPressure(tick, diver, player);
             }
@@ -1431,19 +1441,25 @@ public final class BrassDiverGameTests {
                 return;
             }
 
-            BrassDiverCommonConfig.ENABLE_WALL_GAS.set(true);
-            for (int i = 0; i <= BrassDiverEntity.PRESSURE_RESET_BLOCKED_TICKS; i++) {
-                tickPressure(tick, diver, player);
-            }
+            // Exercise the enabled payload without writing the live TOML: the
+            // production gate above is what makes this method opt-in.
+            Method start = BrassDiverEntity.class.getDeclaredMethod("startPressureVent");
+            start.setAccessible(true);
+            start.invoke(diver);
             MobEffectInstance darkness = player.getEffect(MobEffects.DARKNESS);
+            String state = "vent=" + diver.isPressureVenting() + ", health=" + player.getHealth()
+                    + ", darkness=" + (darkness == null ? "null" : darkness.getDuration())
+                    + ", confusion=" + player.hasEffect(MobEffects.CONFUSION);
             if (!check(helper, diver.isPressureVenting() && player.getHealth() == initialHealth
                             && darkness != null && darkness.getDuration() == 60
                             && !player.hasEffect(MobEffects.CONFUSION),
-                    "Enabled wall gas was not smoke/Darkness-only for three seconds", player)) {
+                    "Wall-gas payload was not smoke/Darkness-only for three seconds: " + state, player)) {
                 return;
             }
+            Method affect = BrassDiverEntity.class.getDeclaredMethod("affectPressureVentPlayers", boolean.class);
+            affect.setAccessible(true);
             for (int i = 0; i < BrassDiverEntity.PRESSURE_VENT_DAMAGE_INTERVAL_TICKS; i++) {
-                tickPressure(tick, diver, player);
+                affect.invoke(diver, true);
             }
             if (!check(helper, player.getHealth() == initialHealth && !player.hasEffect(MobEffects.CONFUSION),
                     "Wall gas dealt suffocation damage or confusion", player)) {
@@ -1453,7 +1469,6 @@ public final class BrassDiverGameTests {
             helper.fail("Could not exercise pressure reset: " + exception, diver);
             return;
         } finally {
-            BrassDiverCommonConfig.ENABLE_WALL_GAS.set(previousWallGas);
             diver.discard();
             if (!player.isRemoved()) {
                 level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);

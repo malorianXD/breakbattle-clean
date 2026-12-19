@@ -119,10 +119,8 @@ public final class BrassDiverDirectorSpawner {
         if (diver == null || player == null || diver.level.isClientSide || !(diver.level instanceof ServerLevel)) {
             return;
         }
-        if (!diver.isPostKillDespawning()) {
-            diver.beginPostKillDespawn(player);
-            startServerSpawnCooldown((ServerLevel) diver.level);
-        }
+        diver.beginPostKillDespawn(player);
+        startServerSpawnCooldown((ServerLevel) diver.level);
     }
 
     @SubscribeEvent

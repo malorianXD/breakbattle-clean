@@ -127,6 +127,10 @@ public class HarpoonEntity extends Projectile {
         target.hurt(DamageSource.indirectMobAttack(this, diver).setProjectile(),
                 diver.getHarpoonDamage());
         diver.clearChainProjectile(this);
+        if (diver.isPostKillDespawning() || !target.isAlive()) {
+            this.discard();
+            return;
+        }
         diver.attachChain(target);
         this.discard();
     }

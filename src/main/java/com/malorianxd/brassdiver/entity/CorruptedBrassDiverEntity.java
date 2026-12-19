@@ -401,7 +401,8 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
     }
 
     private void impactSlam() {
-        if (this.getSlamPhase() == SlamPhase.SLAM) {
+        if (this.isStalking() || this.isPostKillDespawning()
+                || this.getSlamPhase() == SlamPhase.SLAM) {
             return;
         }
         this.slamTarget = null;
@@ -419,6 +420,9 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
                 continue;
             }
             if (victim.hurt(DamageSource.mobAttack(this), SLAM_DAMAGE)) {
+                if (this.isPostKillDespawning()) {
+                    return;
+                }
                 Vec3 away = horizontal.lengthSqr() > 1.0E-8D
                         ? horizontal.normalize().scale(0.32D) : Vec3.ZERO;
                 victim.setDeltaMovement(away.x, SLAM_LIFT, away.z);

@@ -36,6 +36,7 @@ import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -46,6 +47,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Material;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -78,7 +80,6 @@ public class BrassDiverEntity extends Monster {
     public static final int STALK_TICKS = 300;
     public static final double STALK_BREAK_DISTANCE = 14.0D;
     public static final double STALK_EYE_CONTACT_RANGE = 35.0D;
-    public static final double STALK_EYE_CONTACT_DOT = 0.985D;
     public static final int POST_KILL_DESPAWN_TICKS = 900;
     public static final double POST_KILL_RETREAT_DISTANCE = 12.0D;
     public static final double CHAIN_BREAK_DISTANCE = 36.0D;
@@ -306,6 +307,7 @@ public class BrassDiverEntity extends Monster {
                 || !this.isValidStalkPlayer(player)) {
             return;
         }
+        this.clearStalk();
         if (this.distanceTo(player) <= STALK_BREAK_DISTANCE) {
             this.setTarget(player);
             this.getNavigation().moveTo(player, 1.0D);
@@ -339,7 +341,7 @@ public class BrassDiverEntity extends Monster {
             this.finishStalk();
             return;
         }
-        if (this.distanceTo(player) < STALK_BREAK_DISTANCE
+        if (this.distanceTo(player) <= STALK_BREAK_DISTANCE
                 || this.hasStalkEyeContact(player) || this.stalkTicks <= 1) {
             this.finishStalk();
         } else {
@@ -351,11 +353,25 @@ public class BrassDiverEntity extends Monster {
         if (this.distanceTo(player) > STALK_EYE_CONTACT_RANGE || !this.hasLineOfSight(player)) {
             return false;
         }
-        Vec3 direction = this.getEyePosition().subtract(player.getEyePosition());
-        if (direction.lengthSqr() < 1.0E-8D) {
-            return true;
-        }
-        return player.getViewVector(1.0F).dot(direction.normalize()) >= STALK_EYE_CONTACT_DOT;
+        Vec3 eye = player.getEyePosition();
+        Vec3 view = player.getViewVector(1.0F);
+        Vec3 end = eye.add(view.scale(STALK_EYE_CONTACT_RANGE));
+        ClipContext context = new ClipContext(eye, end, ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE, player) {
+            @Override
+            public VoxelShape getBlockShape(BlockState state, BlockGetter level, BlockPos pos) {
+                return isGlass(state) ? Shapes.empty() : super.getBlockShape(state, level, pos);
+            }
+        };
+        BlockHitResult blockHit = this.level.clip(context);
+        Vec3 collisionEnd = blockHit.getType() == HitResult.Type.MISS
+                ? end : blockHit.getLocation();
+        EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
+                this.level, player, eye, collisionEnd,
+                player.getBoundingBox().expandTowards(view.scale(STALK_EYE_CONTACT_RANGE)).inflate(1.0D),
+                entity -> entity != player && entity.isAlive() && !entity.isSpectator()
+        );
+        return entityHit != null && entityHit.getEntity() == this;
     }
 
     private void finishStalk() {
@@ -377,6 +393,8 @@ public class BrassDiverEntity extends Monster {
         }
         if (target != null && target.isAlive()) {
             this.getNavigation().moveTo(target, 1.0D);
+        } else {
+            this.getNavigation().stop();
         }
     }
 
@@ -1332,6 +1350,10 @@ public class BrassDiverEntity extends Monster {
             horizontal = horizontal.normalize();
         }
         player.hurt(DamageSource.mobAttack(this), TUNNEL_GRAB_DAMAGE);
+        if (!player.isAlive() || this.isPostKillDespawning()) {
+            this.entityData.set(DATA_GRABBED_TARGET_ID, NO_GRABBED_TARGET);
+            return;
+        }
         // LivingEntity.knockback subtracts the supplied vector. Supplying the
         // inverse of the desired exit direction produces the throw impulse.
         player.knockback(1.15D, -horizontal.x, -horizontal.z);
@@ -1356,7 +1378,8 @@ public class BrassDiverEntity extends Monster {
     }
 
     protected boolean canHarm(LivingEntity entity) {
-        return entity != this && entity.isAlive() && !(entity instanceof BrassDiverEntity);
+        return !this.isStalking() && !this.isPostKillDespawning()
+                && entity != this && entity.isAlive() && !(entity instanceof BrassDiverEntity);
     }
 
     /** A short-range clamp: damage, a pull toward the diver, and a brief pin. */
@@ -1379,6 +1402,9 @@ public class BrassDiverEntity extends Monster {
                 continue;
             }
             if (victim.hurt(DamageSource.mobAttack(this), damage)) {
+                if (this.isPostKillDespawning()) {
+                    return;
+                }
                 connected = true;
                 victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 65, 2), this);
                 victim.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, 80, 1), this);
@@ -1508,6 +1534,9 @@ public class BrassDiverEntity extends Monster {
                 continue;
             }
             if (victim.hurt(DamageSource.mobAttack(this), 25.0F)) {
+                if (this.isPostKillDespawning()) {
+                    return;
+                }
                 connected = true;
                 victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 85, 1), this);
                 victim.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, 0), this);
@@ -1941,7 +1970,8 @@ public class BrassDiverEntity extends Monster {
 
         @Override
         public void stop() {
-            this.diver.getNavigation().stop();
+            // finishStalk() has already issued the next hunt navigation path.
+            // Stopping here would cancel that path before the combat goal ticks.
         }
     }
 
