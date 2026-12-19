@@ -113,6 +113,7 @@ public class BrassDiverEntity extends Monster {
     public static final int TUNNEL_GRAB_HOLD_TICKS = 20;
     public static final int TUNNEL_GRAB_THROW_TICK = TUNNEL_GRAB_HIT_TICK + TUNNEL_GRAB_HOLD_TICKS;
     public static final float TUNNEL_GRAB_DAMAGE = 8.0F;
+    public static final int TUNNEL_GRAB_COOLDOWN_TICKS = 45;
     private static final int NO_GRABBED_TARGET = -1;
 
     private static final EntityDataAccessor<Integer> DATA_ATTACK_ID =
@@ -1140,7 +1141,7 @@ public class BrassDiverEntity extends Monster {
                 this.globalCooldown = 18;
                 break;
             case TUNNEL_GRAB:
-                this.globalCooldown = 30;
+                this.globalCooldown = TUNNEL_GRAB_COOLDOWN_TICKS;
                 this.entityData.set(DATA_GRABBED_TARGET_ID, NO_GRABBED_TARGET);
                 break;
             case PRESSURE_BURST:
@@ -1187,7 +1188,9 @@ public class BrassDiverEntity extends Monster {
     }
 
     protected void performAttack(AttackType attack, LivingEntity target) {
+        LivingEntity activeTarget = this.getTarget();
         if (this.level.isClientSide || this.isPostKillDespawning() || this.isStalking()
+                || (attack == AttackType.DOOR_BASH && (activeTarget == null || !activeTarget.isAlive()))
                 || (target == null && attack != AttackType.DOOR_BASH)
                 || (target != null && !target.isAlive())) {
             return;
@@ -1216,9 +1219,9 @@ public class BrassDiverEntity extends Monster {
     }
 
     /**
-     * A player must be inside a two-block-high, horizontally confined opening.
-     * The diver's own box is tested against blocks only: the player standing in
-     * the opening must not make the fit test fail by itself.
+     * Grabs through a low opening when the diver's full box cannot follow the
+     * player, but a chest-to-chest ray remains clear. Both two- and three-block
+     * high rooms are accepted; a broken/open door is not a special case.
      */
     public boolean canTunnelGrab(Player player) {
         if (!this.isAlive() || this.isStalking() || this.isPostKillDespawning()
@@ -1231,24 +1234,54 @@ public class BrassDiverEntity extends Monster {
             return false;
         }
         BlockPos feet = player.blockPosition();
-        BlockPos head = feet.above();
-        if (!this.isSolidGrabBlock(feet.below()) || !this.isSolidGrabBlock(feet.above(2))
-                || !this.isGrabBlockEmpty(feet) || !this.isGrabBlockEmpty(head)) {
+        if (!this.isSolidGrabBlock(feet.below())
+                || !this.isGrabBlockEmpty(feet) || !this.isGrabBlockEmpty(feet.above())) {
             return false;
         }
-        boolean confinedX = (this.isSolidGrabBlock(feet.west()) && this.isSolidGrabBlock(feet.east()))
-                || (this.isSolidGrabBlock(head.west()) && this.isSolidGrabBlock(head.east()));
-        boolean confinedZ = (this.isSolidGrabBlock(feet.north()) && this.isSolidGrabBlock(feet.south()))
-                || (this.isSolidGrabBlock(head.north()) && this.isSolidGrabBlock(head.south()));
-        if (!confinedX && !confinedZ && !this.isBehindBrokenDoor(player)) {
-            return false;
+        Vec3 targetChest = player.position().add(0.0D, player.getBbHeight() * 0.5D, 0.0D);
+        return this.hasDirectGrabAccess(targetChest) && this.hasLowGrabCeiling(player);
+    }
+
+    /** Checks the target and the space between the diver and the target. */
+    private boolean hasLowGrabCeiling(Player player) {
+        Vec3 from = this.position();
+        Vec3 to = player.position();
+        AABB targetBox = this.getBoundingBox().move(to.subtract(from));
+        if (this.hasLowGrabCeilingAt(player.blockPosition(), targetBox)) {
+            return true;
         }
-        AABB diverBox = this.getBoundingBox().move(player.position().subtract(this.position()));
-        if (!this.hasGrabBlockCollision(diverBox)) {
-            return false;
+
+        // Sample the approach at half-block intervals. The diver's current
+        // position is excluded: a roof over the diver alone is not a blocked
+        // path to the player. The target itself was checked above.
+        double horizontalDistance = Math.hypot(to.x - from.x, to.z - from.z);
+        int steps = Math.max(1, Mth.ceil(horizontalDistance * 2.0D));
+        for (int i = 1; i < steps; i++) {
+            Vec3 point = from.lerp(to, (double) i / (double) steps);
+            BlockPos feet = new BlockPos(Mth.floor(point.x), Mth.floor(point.y), Mth.floor(point.z));
+            AABB diverBox = this.getBoundingBox().move(point.subtract(from));
+            if (this.hasLowGrabCeilingAt(feet, diverBox)) {
+                return true;
+            }
         }
-        return this.hasDirectGrabAccess(player.getEyePosition())
-                && this.hasDirectGrabAccess(player.position().add(0.0D, player.getBbHeight() * 0.5D, 0.0D));
+        return false;
+    }
+
+    /** Returns true when a y+2/y+3 collision shape intersects the diver box. */
+    private boolean hasLowGrabCeilingAt(BlockPos feet, AABB diverBox) {
+        for (int offset = 2; offset <= 3; offset++) {
+            BlockPos ceiling = feet.above(offset);
+            if (!this.isSolidGrabBlock(ceiling)) {
+                continue;
+            }
+            VoxelShape shape = this.level.getBlockState(ceiling).getCollisionShape(this.level, ceiling);
+            for (AABB shapeBox : shape.toAabbs()) {
+                if (diverBox.intersects(shapeBox.move(ceiling))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean isBehindBrokenDoor(Player player) {
@@ -1291,17 +1324,8 @@ public class BrassDiverEntity extends Monster {
         return this.level.getBlockState(pos).getCollisionShape(this.level, pos).isEmpty();
     }
 
-    private boolean hasGrabBlockCollision(AABB box) {
-        for (VoxelShape shape : this.level.getBlockCollisions(null, box)) {
-            if (!shape.isEmpty()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private boolean hasDirectGrabAccess(Vec3 targetPoint) {
-        Vec3 origin = this.position().add(0.0D, 1.55D, 0.0D);
+        Vec3 origin = this.position().add(0.0D, 1.5D, 0.0D);
         ClipContext context = new ClipContext(origin, targetPoint,
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this);
         return this.level.clip(context).getType() == HitResult.Type.MISS;
@@ -1465,10 +1489,12 @@ public class BrassDiverEntity extends Monster {
     private List<BlockPos> findDoorBashBlocks() {
         List<BlockPos> blocks = new ArrayList<>();
         LivingEntity target = this.getTarget();
-        Vec3 destination = target != null && target.isAlive() ? target.position() : this.heardNoise;
-        if (destination == null) {
+        if (target == null || !target.isAlive()) {
+            // Noise investigation may continue on foot, but it never gives
+            // permission to destroy doors, gates, trapdoors or glass.
             return blocks;
         }
+        Vec3 destination = target.position();
         Vec3 direction = new Vec3(destination.x - this.getX(), 0.0D, destination.z - this.getZ());
         direction = direction.lengthSqr() < 1.0E-6D ? this.horizontalViewVector() : direction.normalize();
         AABB area = this.getBoundingBox().inflate(2.5D, 0.0D, 2.5D);
@@ -1502,11 +1528,17 @@ public class BrassDiverEntity extends Monster {
     }
 
     private void performDoorBash() {
-        if (this.level.isClientSide || !ForgeEventFactory.getMobGriefingEvent(this.level, this)) {
+        LivingEntity target = this.getTarget();
+        if (this.level.isClientSide || target == null || !target.isAlive()
+                || !ForgeEventFactory.getMobGriefingEvent(this.level, this)) {
             return;
         }
         boolean broken = false;
         for (BlockPos pos : this.findDoorBashBlocks()) {
+            LivingEntity activeTarget = this.getTarget();
+            if (activeTarget == null || !activeTarget.isAlive()) {
+                return;
+            }
             BlockState state = this.level.getBlockState(pos);
             if (!isDoorBashBlock(state)) {
                 continue;
@@ -1879,7 +1911,7 @@ public class BrassDiverEntity extends Monster {
             if (!this.diver.isAlive() || this.diver.isStalking() || this.diver.isPostKillDespawning()
                     || this.diver.isChaining() || this.diver.isPressureVenting()
                     || this.diver.getAttackType() != AttackType.NONE || this.diver.globalCooldown > 0
-                    || ((target == null || !target.isAlive()) && this.diver.heardNoise == null)
+                    || target == null || !target.isAlive()
                     || !ForgeEventFactory.getMobGriefingEvent(this.diver.level, this.diver)) {
                 return false;
             }
@@ -1888,7 +1920,9 @@ public class BrassDiverEntity extends Monster {
 
         @Override
         public boolean canContinueToUse() {
+            LivingEntity target = this.diver.getTarget();
             return this.diver.isAlive() && !this.diver.isStalking() && !this.diver.isPostKillDespawning()
+                    && target != null && target.isAlive()
                     && this.diver.getAttackType() == AttackType.DOOR_BASH
                     && this.diver.getAttackRecoveryTick() < 0;
         }
@@ -1913,12 +1947,20 @@ public class BrassDiverEntity extends Monster {
 
         @Override
         public void tick() {
+            LivingEntity target = this.diver.getTarget();
+            if (target == null || !target.isAlive()) {
+                if (this.diver.getAttackType() == AttackType.DOOR_BASH
+                        && this.diver.getAttackRecoveryTick() < 0) {
+                    this.diver.cancelAttack();
+                }
+                return;
+            }
             this.diver.getNavigation().stop();
             this.attackTick++;
             this.diver.setAttackTick(this.attackTick);
             if (!this.hitDone && this.attackTick >= AttackType.DOOR_BASH.hitTick) {
                 this.hitDone = true;
-                this.diver.performAttack(AttackType.DOOR_BASH, this.diver.getTarget());
+                this.diver.performAttack(AttackType.DOOR_BASH, target);
             }
             if (this.attackTick >= AttackType.DOOR_BASH.duration) {
                 this.diver.finishAttack(AttackType.DOOR_BASH);

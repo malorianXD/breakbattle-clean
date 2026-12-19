@@ -1303,8 +1303,9 @@ public final class BrassDiverGameTests {
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
-    public static void doorBashGoalPursuesTargetAndInvestigatesNoise(GameTestHelper helper) {
-        if (!verifyDoorBashGoal(helper, false) || !verifyDoorBashGoal(helper, true)) {
+    public static void doorBashGoalRequiresLivingTarget(GameTestHelper helper) {
+        if (!verifyDoorBashGoal(helper, false) || !verifyDoorBashGoal(helper, true)
+                || !verifyDoorBashTargetLoss(helper)) {
             return;
         }
         helper.succeed();
@@ -1551,8 +1552,29 @@ public final class BrassDiverGameTests {
         Object goal = null;
         try {
             diver.setTarget(player);
-            if (!check(helper, diver.canTunnelGrab(player),
-                    "A confined two-block tunnel with eye/chest access was not recognized", diver)) {
+            // A three-block-high opening also blocks the diver's 3.85-block
+            // box at y+3; it must not require the old exact two-block ceiling.
+            for (int z = 20; z <= 22; z++) {
+                helper.setBlock(new BlockPos(17, 4, z), Blocks.AIR);
+                helper.setBlock(new BlockPos(17, 5, z), Blocks.STONE);
+            }
+            boolean threeBlockCeiling = diver.canTunnelGrab(player);
+            for (int z = 20; z <= 22; z++) {
+                helper.setBlock(new BlockPos(17, 4, z), Blocks.STONE);
+                helper.setBlock(new BlockPos(17, 5, z), Blocks.AIR);
+            }
+            if (!check(helper, threeBlockCeiling,
+                    "A low y+3 ceiling was not recognized as a tunnel grab opening", diver)) {
+                return;
+            }
+            BlockPos rayBlock = new BlockPos(17, 3, 19);
+            helper.setBlock(rayBlock, Blocks.STONE);
+            boolean blockedChestRay = diver.canTunnelGrab(player);
+            helper.setBlock(rayBlock, Blocks.AIR);
+            if (!check(helper, !blockedChestRay,
+                    "Tunnel grab ignored a solid block on its chest-to-chest ray", diver)
+                    || !check(helper, diver.canTunnelGrab(player),
+                    "A confined two-block tunnel with chest access was not recognized", diver)) {
                 return;
             }
             Vec3 originalPlayerPos = player.position();
@@ -1631,8 +1653,11 @@ public final class BrassDiverGameTests {
             }
             stop.invoke(goal);
             goal = null;
-            if (!check(helper, diver.getAttackRecoveryTick() >= 0 && diver.getGrabbedTargetId() == -1,
-                    "Tunnel grab did not finish and release its synchronized target", diver)) {
+            if (!check(helper, diver.getAttackRecoveryTick() >= 0 && diver.getGrabbedTargetId() == -1
+                            && (Integer) getField(diver, "globalCooldown")
+                            == BrassDiverEntity.TUNNEL_GRAB_COOLDOWN_TICKS
+                            && BrassDiverEntity.TUNNEL_GRAB_COOLDOWN_TICKS == 45,
+                    "Tunnel grab did not finish with its 45-tick cooldown and release its target", diver)) {
                 return;
             }
         } catch (ReflectiveOperationException exception) {
@@ -2249,14 +2274,14 @@ public final class BrassDiverGameTests {
         }
     }
 
-    private static boolean verifyDoorBashGoal(GameTestHelper helper, boolean investigation) {
+    private static boolean verifyDoorBashGoal(GameTestHelper helper, boolean noiseOnly) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
-        IronGolem target = investigation ? null : target(helper, new BlockPos(17, 2, 21));
+        IronGolem target = noiseOnly ? null : target(helper, new BlockPos(17, 2, 21));
         BlockPos glass = new BlockPos(17, 2, 19);
         Object goal = null;
         try {
             helper.setBlock(glass, Blocks.GLASS);
-            if (investigation) {
+            if (noiseOnly) {
                 Field noise = BrassDiverEntity.class.getDeclaredField("heardNoise");
                 noise.setAccessible(true);
                 noise.set(diver, Vec3.atCenterOf(helper.absolutePos(new BlockPos(17, 2, 21))));
@@ -2275,8 +2300,22 @@ public final class BrassDiverGameTests {
             start.setAccessible(true);
             tick.setAccessible(true);
             stop.setAccessible(true);
+            if (noiseOnly) {
+                if (!check(helper, !(Boolean) canUse.invoke(goal),
+                        "Door-bash goal accepted a saved noise without a living target", diver)) {
+                    return false;
+                }
+                // Direct invocation must not bypass the goal's target gate.
+                invoke(diver, "performAttack", new Class<?>[]{
+                        BrassDiverEntity.AttackType.class, LivingEntity.class
+                }, BrassDiverEntity.AttackType.DOOR_BASH, null);
+                invoke(diver, "performDoorBash");
+                return check(helper, helper.getBlockState(glass).is(Blocks.GLASS)
+                                && diver.getTarget() == null && getField(diver, "heardNoise") != null,
+                        "Noise-only door bashing destroyed a block or cleared investigation", diver);
+            }
             if (!check(helper, (Boolean) canUse.invoke(goal),
-                    "Door-bash goal did not find its " + (investigation ? "noise" : "target") + " path", diver)) {
+                    "Door-bash goal did not find its living-target path", diver)) {
                 return false;
             }
             start.invoke(goal);
@@ -2290,10 +2329,8 @@ public final class BrassDiverGameTests {
             }
             stop.invoke(goal);
             goal = null;
-            return check(helper, diver.getAttackRecoveryTick() >= 0
-                            && (investigation ? diver.getTarget() == null && getField(diver, "heardNoise") != null
-                            : diver.getTarget() == target),
-                    "Door-bash goal did not finish its pursuit/investigation cleanly", diver);
+            return check(helper, diver.getAttackRecoveryTick() >= 0 && diver.getTarget() == target,
+                    "Door-bash goal did not finish its target pursuit cleanly", diver);
         } catch (ReflectiveOperationException exception) {
             helper.fail("Could not exercise door-bash goal: " + exception, diver);
             return false;
@@ -2311,6 +2348,72 @@ public final class BrassDiverGameTests {
             if (target != null) {
                 target.discard();
             }
+        }
+    }
+
+    private static boolean verifyDoorBashTargetLoss(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 21));
+        BlockPos glass = new BlockPos(17, 2, 19);
+        Object goal = null;
+        try {
+            helper.setBlock(glass, Blocks.GLASS);
+            diver.setTarget(target);
+            Class<?> goalClass = Class.forName(BrassDiverEntity.class.getName() + "$DiverDoorBashGoal");
+            Constructor<?> constructor = goalClass.getDeclaredConstructor(BrassDiverEntity.class);
+            constructor.setAccessible(true);
+            goal = constructor.newInstance(diver);
+            Method canUse = goalClass.getDeclaredMethod("canUse");
+            Method canContinue = goalClass.getDeclaredMethod("canContinueToUse");
+            Method start = goalClass.getDeclaredMethod("start");
+            Method tick = goalClass.getDeclaredMethod("tick");
+            Method stop = goalClass.getDeclaredMethod("stop");
+            canUse.setAccessible(true);
+            canContinue.setAccessible(true);
+            start.setAccessible(true);
+            tick.setAccessible(true);
+            stop.setAccessible(true);
+            if (!check(helper, (Boolean) canUse.invoke(goal),
+                    "Target-loss test could not start a valid door bash", diver)) {
+                return false;
+            }
+            start.invoke(goal);
+            for (int i = 0; i < 5; i++) {
+                tick.invoke(goal);
+            }
+            diver.setTarget(null);
+            if (!check(helper, !(Boolean) canContinue.invoke(goal),
+                    "Door bash continued after its living target was lost", diver)) {
+                return false;
+            }
+            // Simulate the impact callback even though the goal is no longer valid.
+            invoke(diver, "performAttack", new Class<?>[]{
+                    BrassDiverEntity.AttackType.class, LivingEntity.class
+            }, BrassDiverEntity.AttackType.DOOR_BASH, target);
+            tick.invoke(goal);
+            if (!check(helper, helper.getBlockState(glass).is(Blocks.GLASS),
+                    "Door bash destroyed a block after target loss", diver)) {
+                return false;
+            }
+            stop.invoke(goal);
+            goal = null;
+            return check(helper, diver.getAttackRecoveryTick() >= 0,
+                    "Interrupted door bash did not enter recovery", diver);
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise door-bash target loss: " + exception, diver);
+            return false;
+        } finally {
+            if (goal != null) {
+                try {
+                    Method stop = goal.getClass().getDeclaredMethod("stop");
+                    stop.setAccessible(true);
+                    stop.invoke(goal);
+                } catch (ReflectiveOperationException ignored) {
+                    // Preserve the original test failure.
+                }
+            }
+            diver.discard();
+            target.discard();
         }
     }
 
