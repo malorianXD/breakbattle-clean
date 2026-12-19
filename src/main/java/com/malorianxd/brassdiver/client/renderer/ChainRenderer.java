@@ -7,7 +7,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Matrix3f;
 import com.mojang.math.Matrix4f;
-import com.mojang.math.Vector4f;
+import com.mojang.math.Vector3f;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -69,18 +69,12 @@ final class ChainRenderer {
         // made relative to the diver. Only the inverse linear part of the pose
         // is needed, so no external viewpoint or look vector participates.
         Vec3 endRelative = endWorld.subtract(diverPosition).subtract(renderOffset);
-        Matrix4f inverseLinear = poseStack.last().pose().copy();
+        Matrix3f inverseLinear = new Matrix3f(poseStack.last().pose());
         if (!inverseLinear.invert()) {
             return;
         }
-        inverseLinear.m03 = 0.0F;
-        inverseLinear.m13 = 0.0F;
-        inverseLinear.m23 = 0.0F;
-        Vector4f endVector = new Vector4f(
-                (float) endRelative.x, (float) endRelative.y, (float) endRelative.z, 1.0F
-        );
+        Vector3f endVector = new Vector3f(endRelative);
         endVector.transform(inverseLinear);
-        endVector.perspectiveDivide();
         Vec3 end = new Vec3(endVector.x(), endVector.y(), endVector.z());
         if (!Double.isFinite(end.x) || !Double.isFinite(end.y) || !Double.isFinite(end.z)) {
             return;
