@@ -249,6 +249,14 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
             }
             return;
         }
+        if (phase == SlamPhase.WINDUP) {
+            int windupTick = this.getAttackTick();
+            if (windupTick > 0 && windupTick % 4 == 0 && windupTick < SLAM_WINDUP_TICKS) {
+                this.playSound(ModSounds.VALVE.get(), 0.55F, 1.85F);
+                this.spawnWindupFlash();
+            }
+            return;
+        }
         if (phase != SlamPhase.DASH) {
             return;
         }
@@ -367,12 +375,13 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
     private void tickTwitch() {
         if (this.twitchTicks > 0) {
             this.twitchTicks--;
-        } else {
-            this.twitchCountdown--;
-            if (this.twitchCountdown <= 0) {
-                this.twitchTicks = 2;
-                this.twitchCountdown = 60 + this.random.nextInt(41);
-            }
+        }
+        // Count down during the two-tick twitch as well, so consecutive
+        // starts are 60–100 ticks apart (three to five seconds), not 62–102.
+        this.twitchCountdown--;
+        if (this.twitchCountdown <= 0) {
+            this.twitchTicks = 2;
+            this.twitchCountdown = 60 + this.random.nextInt(41);
         }
         this.entityData.set(DATA_TWITCH_TICKS, this.twitchTicks);
     }

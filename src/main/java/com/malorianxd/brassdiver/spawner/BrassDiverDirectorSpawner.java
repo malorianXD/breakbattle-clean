@@ -138,7 +138,12 @@ public final class BrassDiverDirectorSpawner {
 
     /** Creates the selected variant; no roll is made for failed spawn attempts. */
     public static BrassDiverEntity createDiver(ServerLevel level, RandomSource random) {
-        if (isCorruptedVariantRoll(random.nextFloat())) {
+        return createDiver(level, random.nextFloat());
+    }
+
+    /** Deterministic entry point for spawn commands and boundary GameTests. */
+    public static BrassDiverEntity createDiver(ServerLevel level, float roll) {
+        if (isCorruptedVariantRoll(roll)) {
             return new CorruptedBrassDiverEntity(ModEntities.BROKEN_SPEAR.get(), level);
         }
         return new BrassDiverEntity(ModEntities.BRASS_DIVER.get(), level);

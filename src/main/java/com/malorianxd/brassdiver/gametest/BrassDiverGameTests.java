@@ -2,8 +2,10 @@ package com.malorianxd.brassdiver.gametest;
 
 import com.malorianxd.brassdiver.BrassDiverMod;
 import com.malorianxd.brassdiver.entity.BrassDiverEntity;
+import com.malorianxd.brassdiver.entity.CorruptedBrassDiverEntity;
 import com.malorianxd.brassdiver.entity.HarpoonEntity;
 import com.malorianxd.brassdiver.registry.ModEntities;
+import com.malorianxd.brassdiver.registry.ModItems;
 import com.malorianxd.brassdiver.spawner.BrassDiverDirectorSpawner;
 import com.malorianxd.brassdiver.util.ChainRenderMath;
 import net.minecraft.core.BlockPos;
@@ -15,6 +17,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -27,6 +30,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.PositionalRandomFactory;
@@ -871,6 +875,192 @@ public final class BrassDiverGameTests {
                 helper.fail("The combat goal did not land CRUSH", target);
             }
         });
+    }
+
+    @GameTest(template = TEMPLATE, batch = "corruptedBatch", timeoutTicks = 60)
+    public static void corruptedVariantBoundariesAndRegistry(GameTestHelper helper) {
+        BrassDiverEntity ordinary = BrassDiverDirectorSpawner.createDiver(helper.getLevel(), 0.0F);
+        BrassDiverEntity corrupted = BrassDiverDirectorSpawner.createDiver(helper.getLevel(), 1.0F);
+        try {
+            if (!check(helper, ordinary.getClass() == BrassDiverEntity.class,
+                    "A zero roll must retain the ordinary forced-spawn variant", ordinary)
+                    || !check(helper, corrupted instanceof CorruptedBrassDiverEntity,
+                            "A maximum roll must create the Corrupted variant", corrupted)
+                    || !check(helper, corrupted.getType() == ModEntities.BROKEN_SPEAR.get(),
+                            "Broken Spear has the wrong entity type", corrupted)
+                    || !check(helper, !BrassDiverDirectorSpawner.isCorruptedVariantRoll(0.0F)
+                            && !BrassDiverDirectorSpawner.isCorruptedVariantRoll(0.849999F)
+                            && BrassDiverDirectorSpawner.isCorruptedVariantRoll(0.85F)
+                            && BrassDiverDirectorSpawner.isCorruptedVariantRoll(1.0F),
+                            "The variant roll is not the upper 15% boundary", null)
+                    || !check(helper, ModItems.BROKEN_SPEAR_SPAWN_EGG.get() != null
+                            && ModItems.BROKEN_SPOOL.get() != null,
+                            "Broken Spear egg or spool is not registered", null)) {
+                return;
+            }
+        } finally {
+            ordinary.discard();
+            corrupted.discard();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, batch = "corruptedBatch", timeoutTicks = 60)
+    public static void corruptedChainShockAndSharpImpulse(GameTestHelper helper) {
+        CorruptedBrassDiverEntity diver = helper.spawnWithNoFreeWill(
+                ModEntities.BROKEN_SPEAR.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 7));
+        try {
+            float beforeAttach = target.getHealth();
+            if (!check(helper, diver.attachChain(target), "Could not attach the corrupted chain", diver)
+                    || !check(helper, target.getHealth() < beforeAttach,
+                            "Chain attachment did not apply shock damage", target)
+                    || !check(helper, target.getRemainingFireTicks() > 0,
+                            "Chain attachment did not ignite the target", target)) {
+                return;
+            }
+            Method pull = CorruptedBrassDiverEntity.class.getDeclaredMethod(
+                    "applyChainPull", LivingEntity.class, Vec3.class);
+            pull.setAccessible(true);
+            pull.invoke(diver, target, new Vec3(3.0D, 0.0D, 4.0D));
+            Vec3 motion = target.getDeltaMovement();
+            if (!check(helper, Math.abs(motion.x - 0.81D) < 1.0E-6D
+                            && Math.abs(motion.y - 0.55D) < 1.0E-6D
+                            && Math.abs(motion.z - 1.08D) < 1.0E-6D,
+                    "Corrupted chain impulse is not 1.35/0.55/1.35: " + motion, target)) {
+                return;
+            }
+            float beforeRelease = target.getHealth();
+            Method release = BrassDiverEntity.class.getDeclaredMethod("releaseChain", boolean.class);
+            release.setAccessible(true);
+            release.invoke(diver, true);
+            if (!check(helper, !diver.isChaining(), "Corrupted chain did not release", diver)
+                    || !check(helper, target.getHealth() < beforeRelease,
+                            "Chain rupture did not apply its shock damage", target)
+                    || !check(helper, target.getRemainingFireTicks() > 0,
+                            "Chain rupture did not refresh fire", target)) {
+                return;
+            }
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise corrupted chain hooks: " + exception, diver);
+            return;
+        } finally {
+            diver.discard();
+            target.discard();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, batch = "corruptedBatch", timeoutTicks = 80)
+    public static void corruptedOverpressureSlamTimeline(GameTestHelper helper) {
+        CorruptedBrassDiverEntity diver = helper.spawnWithNoFreeWill(
+                ModEntities.BROKEN_SPEAR.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 9));
+        try {
+            Method begin = BrassDiverEntity.class.getDeclaredMethod(
+                    "beginAttack", BrassDiverEntity.AttackType.class);
+            Method perform = BrassDiverEntity.class.getDeclaredMethod(
+                    "performAttack", BrassDiverEntity.AttackType.class, LivingEntity.class);
+            begin.setAccessible(true);
+            perform.setAccessible(true);
+            begin.invoke(diver, BrassDiverEntity.AttackType.OVERPRESSURE_SLAM);
+            if (!check(helper, diver.getSlamPhase() == CorruptedBrassDiverEntity.SlamPhase.WINDUP,
+                    "Overpressure Slam did not start with windup", diver)) {
+                return;
+            }
+            float before = target.getHealth();
+            perform.invoke(diver, BrassDiverEntity.AttackType.OVERPRESSURE_SLAM, target);
+            if (!check(helper, diver.getSlamPhase() == CorruptedBrassDiverEntity.SlamPhase.DASH,
+                    "Windup did not transition to dash", diver)) {
+                return;
+            }
+            for (int i = 0; i < CorruptedBrassDiverEntity.SLAM_MAX_DASH_TICKS
+                    && diver.getSlamPhase() == CorruptedBrassDiverEntity.SlamPhase.DASH; i++) {
+                diver.aiStep();
+            }
+            MobEffectInstance blindness = target.getEffect(MobEffects.BLINDNESS);
+            if (!check(helper, diver.getSlamPhase() == CorruptedBrassDiverEntity.SlamPhase.SLAM,
+                    "Dash did not reach its slam impact within ten ticks", diver)
+                    || !check(helper, target.getHealth() < before,
+                            "Overpressure Slam did not damage its target", target)
+                    || !check(helper, blindness != null && blindness.getDuration() > 0
+                            && blindness.getDuration() <= CorruptedBrassDiverEntity.SLAM_BLINDNESS_TICKS,
+                            "Overpressure Slam did not apply three seconds of Blindness", target)
+                    || !check(helper, Math.abs(target.getDeltaMovement().y
+                            - CorruptedBrassDiverEntity.SLAM_LIFT) < 1.0E-6D,
+                            "Overpressure Slam did not launch its target at 0.45", target)) {
+                return;
+            }
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise Overpressure Slam: " + exception, diver);
+            return;
+        } finally {
+            diver.discard();
+            target.discard();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, batch = "corruptedBatch", timeoutTicks = 60)
+    public static void corruptedLightFollowsAndCleansUp(GameTestHelper helper) {
+        CorruptedBrassDiverEntity diver = helper.spawnWithNoFreeWill(
+                ModEntities.BROKEN_SPEAR.get(), DIVER_POS);
+        ServerLevel level = helper.getLevel();
+        try {
+            diver.setXRot(0.0F);
+            diver.setYRot(0.0F);
+            diver.tick();
+            BlockPos first = diver.getCorruptedLightPos();
+            if (!check(helper, first != null && level.getBlockState(first).is(Blocks.LIGHT),
+                    "Corrupted tick did not place its light block", diver)) {
+                return;
+            }
+            int lightLevel = level.getBlockState(first).getValue(LightBlock.LEVEL);
+            if (!check(helper, lightLevel >= 7 && lightLevel <= 9,
+                    "Corrupted light level is outside 7–9: " + lightLevel, diver)) {
+                return;
+            }
+            diver.setPos(diver.getX() + 2.0D, diver.getY(), diver.getZ());
+            diver.tick();
+            BlockPos second = diver.getCorruptedLightPos();
+            if (!check(helper, second != null && !first.equals(second)
+                            && !level.getBlockState(first).is(Blocks.LIGHT)
+                            && level.getBlockState(second).is(Blocks.LIGHT),
+                    "Moving Corrupted did not move and clean its light", diver)) {
+                return;
+            }
+            diver.discard();
+            if (!check(helper, level.getBlockState(second).isAir(),
+                    "Removing Corrupted left its light block behind", diver)) {
+                return;
+            }
+        } finally {
+            diver.discard();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, batch = "corruptedBatch", timeoutTicks = 60)
+    public static void corruptedSpoolDropsWithoutPlayer(GameTestHelper helper) {
+        CorruptedBrassDiverEntity diver = helper.spawnWithNoFreeWill(
+                ModEntities.BROKEN_SPEAR.get(), DIVER_POS);
+        try {
+            ResourceLocation lootId = new ResourceLocation(BrassDiverMod.MOD_ID, "entities/broken_spear");
+            LootTable table = helper.getLevel().getServer().getLootTables().get(lootId);
+            if (!check(helper, lootId.equals(diver.getLootTable()) && table != LootTable.EMPTY,
+                    "Broken Spear loot table is not linked and loaded", diver)) {
+                return;
+            }
+            List<ItemStack> drops = table.getRandomItems(lootContext(helper, diver,
+                    DamageSource.GENERIC, null));
+            if (!check(helper, count(drops, ModItems.BROKEN_SPOOL.get()) == 1,
+                    "Broken Spear must drop exactly one spool without a player kill", diver)) {
+                return;
+            }
+        } finally {
+            diver.discard();
+        }
+        helper.succeed();
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 60)

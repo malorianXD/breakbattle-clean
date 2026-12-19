@@ -33,6 +33,7 @@ jobs:
           jar_file=$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' -print -quit)
           test -n "$jar_file"
           jar tf "$jar_file" | grep -E 'META-INF/mods.toml|assets/brassdiver/(textures/entity/brass_diver.png|textures/entity/brass_diver_eyes.png|sounds.json)|com/malorianxd/brassdiver/(BrassDiverMod.class|spawner/BrassDiverDirectorSpawner.class|client/renderer/BrassDiverEyesLayer.class)'
+          jar tf "$jar_file" | grep -E 'assets/brassdiver/(textures/entity/broken_spear.png|textures/entity/broken_spear_eyes.png|models/item/broken_spear_spawn_egg.json|models/item/broken_spool.json)|data/brassdiver/loot_tables/entities/broken_spear.json|com/malorianxd/brassdiver/(entity/CorruptedBrassDiverEntity.class|client/renderer/CorruptedBrassDiverRenderer.class)'
           if jar tf "$jar_file" | grep -q 'data/brassdiver/forge/biome_modifier/'; then
             echo 'Vanilla biome spawning must remain disabled.'
             exit 1
@@ -91,8 +92,8 @@ jobs:
           if [ "$status" -ne 0 ]; then
             exit "$status"
           fi
-          if ! grep -q 'All 22 required tests passed' gametest.log; then
-            echo 'The twenty-two Brass Diver gameplay tests did not all pass.'
+          if ! grep -q 'All 27 required tests passed' gametest.log; then
+            echo 'The twenty-seven Brass Diver gameplay tests did not all pass.'
             exit 1
           fi
 

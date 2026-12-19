@@ -1,6 +1,6 @@
 # Brass Diver
 
-Brass Diver — мод для **Minecraft Java 1.19.2 / Forge 43.5.2**, добавляющий глубоководного преследователя в латном костюме, distance-driven анимацию, три атаки, притягивающую цепь, режиссерский спавн и хоррор-звук.
+Brass Diver **0.7** — мод для **Minecraft Java 1.19.2 / Forge 43.5.2**, добавляющий глубоководного преследователя в латном костюме, distance-driven анимацию, три атаки, притягивающую цепь, режиссерский спавн, хоррор-звук и редкую Corrupted-версию **Broken Spear**.
 
 ## Сборка
 
@@ -47,11 +47,20 @@ Brass Diver — мод для **Minecraft Java 1.19.2 / Forge 43.5.2**, доба
 - Отдельный `EyesLayer` использует `RenderType.eyes` и `brass_diver_eyes.png`: прозрачны все области атласа, кроме `GLASS`/`GLOW`. Приглушённый холодный бирюзовый цвет и alpha до `140/255` дают сдержанное свечение переднего и боковых иллюминаторов в темноте.
 - Фаза шагов и тяжелые footstep-звуки используют фактически пройденное расстояние (`1.65` блока на шаг); движение осталось на скорости `0.275`.
 - Все звуки заменены на новый низкий подводный хоррор-набор без прежних латунных ударов и шуршащих хвостов.
-- При убийстве игроком выпадают **2–5 copper ingot** и **1–3 prismarine crystals**.
+- При убийстве игроком обычного водолаза выпадают **2–5 copper ingot** и **1–3 prismarine crystals**.
+
+### Broken Spear (Corrupted, 0.7)
+
+- После успешных погодных, дистанционных, view и clearance проверок Director бросает отдельный variant roll: верхние **15%** диапазона `nextFloat()` создают `brassdiver:broken_spear`; обычный `brass_diver` остаётся отдельным типом. Нулевой детерминированный roll совместим со старыми forced-spawn проверками.
+- `/summon brassdiver:broken_spear ~ ~ ~` и `/give @p brassdiver:broken_spear_spawn_egg` создают вариант вручную. Egg использует цвета `0x2A3B32`/`0xC81D1D` и находится во вкладке **Brass Diver**.
+- У варианта отдельные патинированная текстура, треснувший визор, красный `#FF1A1A` `EyesLayer`, segmented hose длиной около `1.8` блока, дым/искры, асимметричная походка и двухтиковые twitch каждые `60–100` тиков. Server tracked `Blocks.LIGHT` имеет уровень `7–9` и удаляется при перемещении, смерти или removal; emissive cone вперёд имеет длину `3` блока и затухающий alpha.
+- **Сорванная лебёдка** заменяет smooth pull импульсом `1.35` по горизонтали и `0.55` по Y. На attach и разрыве цепи цель получает electric sparks, discharge sound, дополнительные `3.0F` урона и fire на `2` секунды.
+- На дистанции `4.5–9.0` блока обычная волна заменяется **OVERPRESSURE_SLAM**: windup `12` тиков, dash со скоростью `1.35` не более `10` тиков, затем slam в радиусе `3.5` с `10.0F` урона, подъёмом `0.45` и Blindness на `60` тиков.
+- При любой смерти Corrupted без условия `killed_by_player` гарантированно выпадает один `brassdiver:broken_spool` — **Overloaded Spool / Сорванная катушка** для будущего крафта ручного гарпунномёта.
 
 ## Проверки
 
-CI выполняет реальную ForgeGradle-сборку, проверку содержимого JAR, запуск dedicated server, headless-инициализацию клиента (LWJGL/OpenGL и sound engine) и **двадцать два серверных GameTests**:
+CI выполняет реальную ForgeGradle-сборку, проверку содержимого JAR, запуск dedicated server, headless-инициализацию клиента (LWJGL/OpenGL и sound engine) и **двадцать семь серверных GameTests**:
 
 1. атрибуты и размеры сущности;
 2. урон и slowness от CRUSH;
@@ -74,6 +83,11 @@ CI выполняет реальную ForgeGradle-сборку, проверк�
 19. реальный детерминированный спавн за спиной на очищенной поверхности, четырёхблочный clearance, радиус `120` и запрет второго преследователя;
 20. урон и weakness от PRESSURE_BURST;
 21. запуск CRUSH через настоящий combat goal;
-22. загрузка loot table, диапазоны дропа и условие `killed_by_player`.
+22. загрузка ordinary loot table, диапазоны дропа и условие `killed_by_player`;
+23. границы `0%`/`100%` variant roll, отдельный EntityType, egg и spool registration;
+24. corrupted chain attach/release shock, fire и точный sharp impulse;
+25. Overpressure Slam windup → dash → impact, урон, подъём и Blindness;
+26. размещение light `7–9`, перемещение tracked light и cleanup при removal;
+27. гарантированный `broken_spool` без игрока и без `killed_by_player`.
 
 GameTests используют настоящий `ServerLevel`, сущности и projectile tick loop. Headless client smoke **не заменяет ручную приёмку**: надо посмотреть в обычном Forge client посадку подошв и осанку, UV и тусклость визора в темноте, совпадение цепи и крюка с целью в first person и F5, отдельные звенья цепи, player motion sync и cadence анимации; а также послушать директорский гул и тяжесть/отсутствие шуршания. Статические метрики OGG и проверка alpha текстуры не являются listening/visual test.
