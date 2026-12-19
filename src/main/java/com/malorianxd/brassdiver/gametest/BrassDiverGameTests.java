@@ -148,6 +148,88 @@ public final class BrassDiverGameTests {
         });
     }
 
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void harpoonRangeAndCooldownDefaults(GameTestHelper helper) {
+        BrassDiverEntity diver = new BrassDiverEntity(ModEntities.BRASS_DIVER.get(), helper.getLevel());
+        try {
+            if (!check(helper, BrassDiverEntity.HARPOON_RANGE == 30.0D
+                            && BrassDiverEntity.HARPOON_PRIORITY_MIN_RANGE == 6.0D
+                            && BrassDiverEntity.CHAIN_BREAK_DISTANCE == 36.0D
+                            && Float.compare(BrassDiverEntity.HARPOON_SPEED, 2.15F) == 0,
+                    "The 0.9.5 harpoon range constants changed", diver)
+                    || !check(helper, ((Integer) getField(diver, "harpoonCooldown"))
+                            == BrassDiverEntity.HARPOON_INITIAL_COOLDOWN_TICKS,
+                            "The initial harpoon cooldown is not 15 ticks", diver)) {
+                return;
+            }
+            invoke(diver, "finishAttack", new Class<?>[]{BrassDiverEntity.AttackType.class},
+                    BrassDiverEntity.AttackType.HARPOON);
+            if (!check(helper, ((Integer) getField(diver, "harpoonCooldown"))
+                            == BrassDiverEntity.HARPOON_COOLDOWN_TICKS
+                            && BrassDiverEntity.HARPOON_COOLDOWN_TICKS == 42,
+                    "The post-shot harpoon cooldown is not 42 ticks", diver)) {
+                return;
+            }
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not verify harpoon cooldowns: " + exception, diver);
+            return;
+        } finally {
+            diver.discard();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 160)
+    public static void combatGoalFiresHarpoonAtThirtyBlocks(GameTestHelper helper) {
+        for (int x = 2; x <= 32; x++) {
+            for (int z = 16; z <= 18; z++) {
+                helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+                for (int y = 2; y <= 6; y++) {
+                    helper.setBlock(new BlockPos(x, y, z), Blocks.AIR);
+                }
+            }
+        }
+        BrassDiverEntity diver = helper.spawn(ModEntities.BRASS_DIVER.get(), new BlockPos(2, 2, 17));
+        IronGolem target = target(helper, new BlockPos(32, 2, 17));
+        float before = target.getHealth();
+        AtomicBoolean sawAttack = new AtomicBoolean();
+        AtomicBoolean sawHook = new AtomicBoolean();
+        AtomicBoolean sawChain = new AtomicBoolean();
+        try {
+            setInt(diver, "globalCooldown", 0);
+            setInt(diver, "crushCooldown", 10000);
+            setInt(diver, "harpoonCooldown", 0);
+            setInt(diver, "burstCooldown", 10000);
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not configure the 30-block harpoon test: " + exception, diver);
+            return;
+        }
+        diver.setTarget(target);
+        helper.onEachTick(() -> {
+            if (diver.getAttackType() == BrassDiverEntity.AttackType.HARPOON) {
+                sawAttack.set(true);
+            }
+            if (!helper.getLevel().getEntitiesOfClass(HarpoonEntity.class,
+                    diver.getBoundingBox().inflate(40.0D)).isEmpty()) {
+                sawHook.set(true);
+            }
+            if (diver.getChainTarget() == target) {
+                sawChain.set(true);
+            }
+        });
+        helper.succeedWhen(() -> {
+            if (!sawAttack.get() || !sawHook.get()) {
+                helper.fail("The combat goal did not fire its harpoon at 30 blocks", diver);
+            }
+            if (!sawChain.get()) {
+                helper.fail("The 30-block harpoon did not attach its chain", diver);
+            }
+            if (target.getHealth() >= before) {
+                helper.fail("The 30-block harpoon did not damage its target", target);
+            }
+        });
+    }
+
     @GameTest(template = TEMPLATE, timeoutTicks = 160)
     public static void chainCanExecuteWeakenedTarget(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
@@ -269,7 +351,7 @@ public final class BrassDiverGameTests {
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
-    public static void chainBreaksBeyondTwentyTwoBlocks(GameTestHelper helper) {
+    public static void chainBreaksBeyondThirtySixBlocks(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
         IronGolem target = target(helper, new BlockPos(17, 2, 9));
         if (!check(helper, diver.attachChain(target), "Could not attach the distance test chain", diver)) {
@@ -282,7 +364,7 @@ public final class BrassDiverGameTests {
             helper.fail("Could not tick the distance chain: " + exception, diver);
             return;
         }
-        if (!check(helper, !diver.isChaining(), "The chain did not break beyond 22 blocks", diver)) {
+        if (!check(helper, !diver.isChaining(), "The chain did not break beyond 36 blocks", diver)) {
             return;
         }
         helper.succeed();

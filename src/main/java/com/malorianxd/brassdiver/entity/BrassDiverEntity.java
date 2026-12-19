@@ -69,8 +69,13 @@ public class BrassDiverEntity extends Monster {
     public static final int CHAIN_DURATION_TICKS = 60;
     public static final int IDLE_DESPAWN_TICKS = 3600;
     public static final double IDLE_DESPAWN_DISTANCE = 64.0D;
-    public static final double CHAIN_BREAK_DISTANCE = 22.0D;
+    public static final double CHAIN_BREAK_DISTANCE = 36.0D;
     public static final double CHAIN_RELEASE_DISTANCE = 2.8D;
+    public static final double HARPOON_RANGE = 30.0D;
+    public static final double HARPOON_PRIORITY_MIN_RANGE = 6.0D;
+    public static final int HARPOON_INITIAL_COOLDOWN_TICKS = 15;
+    public static final int HARPOON_COOLDOWN_TICKS = 42;
+    public static final float HARPOON_SPEED = 2.15F;
     public static final int ATTACK_RECOVERY_TICKS = 6;
     private static final int NO_ATTACK_RECOVERY = -1;
     private static final int CHAIN_LOS_GRACE_TICKS = 10;
@@ -93,7 +98,7 @@ public class BrassDiverEntity extends Monster {
 
     protected int globalCooldown;
     protected int crushCooldown;
-    protected int harpoonCooldown = 35;
+    protected int harpoonCooldown = HARPOON_INITIAL_COOLDOWN_TICKS;
     protected int burstCooldown = 90;
     protected int chainTicks;
     private int chainBlockedTicks;
@@ -720,7 +725,7 @@ public class BrassDiverEntity extends Monster {
                 this.crushCooldown = 38;
                 break;
             case HARPOON:
-                this.harpoonCooldown = 64;
+                this.harpoonCooldown = HARPOON_COOLDOWN_TICKS;
                 break;
             case PRESSURE_BURST:
             case OVERPRESSURE_SLAM:
@@ -833,7 +838,7 @@ public class BrassDiverEntity extends Monster {
     private void performHarpoon(LivingEntity target) {
         if (target instanceof BrassDiverEntity || this.isChaining()
                 || this.entityData.get(DATA_CHAIN_PROJECTILE_ID) >= 0
-                || this.distanceTo(target) > 18.0D || !this.hasLineOfSight(target)) {
+                || this.distanceTo(target) > HARPOON_RANGE || !this.hasLineOfSight(target)) {
             return;
         }
         Vec3 origin = this.getChainAnchorPosition();
@@ -842,7 +847,10 @@ public class BrassDiverEntity extends Monster {
 
         HarpoonEntity hook = new HarpoonEntity(ModEntities.HARPOON.get(), this, this.level);
         hook.setPos(origin.x, origin.y, origin.z);
-        hook.shoot(direction.x, direction.y, direction.z, 1.55F, 0.08F);
+        // Keep the entity hook on a straight chain trajectory so a 30-block
+        // shot stays on its aim. PlayerHarpoonEntity physics are independent.
+        hook.setNoGravity(true);
+        hook.shoot(direction.x, direction.y, direction.z, HARPOON_SPEED, 0.08F);
         if (this.level.addFreshEntity(hook)) {
             this.trackChainProjectile(hook);
             this.playSound(this.getHarpoonSound(), 1.15F, 0.78F);
@@ -1006,7 +1014,13 @@ public class BrassDiverEntity extends Monster {
         if (distance <= 5.5D && this.burstCooldown <= 0 && this.random.nextInt(3) == 0) {
             return AttackType.PRESSURE_BURST;
         }
-        if (distance <= 17.0D && this.harpoonCooldown <= 0) {
+        LivingEntity target = this.getTarget();
+        if (distance >= HARPOON_PRIORITY_MIN_RANGE && distance <= HARPOON_RANGE
+                && this.harpoonCooldown <= 0 && target != null && this.hasLineOfSight(target)) {
+            return AttackType.HARPOON;
+        }
+        // Preserve the old close-range fallback when CRUSH is cooling down.
+        if (distance < HARPOON_PRIORITY_MIN_RANGE && this.harpoonCooldown <= 0) {
             return AttackType.HARPOON;
         }
         return AttackType.NONE;
@@ -1074,14 +1088,16 @@ public class BrassDiverEntity extends Monster {
         @Override
         public boolean canUse() {
             LivingEntity target = this.diver.getTarget();
-            return target != null && target.isAlive() && this.diver.distanceToSqr(target) <= 28.0D * 28.0D;
+            return target != null && target.isAlive()
+                    && this.diver.distanceToSqr(target) <= HARPOON_RANGE * HARPOON_RANGE;
         }
 
         @Override
         public boolean canContinueToUse() {
             LivingEntity target = this.diver.getTarget();
             return target != null && target.isAlive()
-                    && (this.attack != AttackType.NONE || this.diver.distanceToSqr(target) <= 32.0D * 32.0D);
+                    && (this.attack != AttackType.NONE
+                    || this.diver.distanceToSqr(target) <= CHAIN_BREAK_DISTANCE * CHAIN_BREAK_DISTANCE);
         }
 
         @Override
