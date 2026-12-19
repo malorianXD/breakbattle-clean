@@ -459,14 +459,11 @@ public final class BrassDiverGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
     public static void sprintNoiseInvestigatesSavedPositionWithoutAggro(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        // A freshly spawned entity has not taken its first ground-collision tick.
+        diver.setOnGround(true);
         Player player = helper.makeMockPlayer();
         BlockPos playerPos = helper.absolutePos(new BlockPos(17, 2, 21));
         player.setPos(playerPos.getX() + 0.5D, playerPos.getY(), playerPos.getZ() + 0.5D);
-        for (int x = 16; x <= 18; x++) {
-            for (int y = 2; y <= 6; y++) {
-                helper.setBlock(new BlockPos(x, y, 19), Blocks.STONE);
-            }
-        }
 
         try {
             player.setSprinting(false);
@@ -478,6 +475,7 @@ public final class BrassDiverGameTests {
                 return;
             }
 
+            // First prove investigation pathfinding in an open area.
             player.setSprinting(true);
             player.setOnGround(true);
             player.setDeltaMovement(Vec3.ZERO);
@@ -489,7 +487,30 @@ public final class BrassDiverGameTests {
                     "Sprint noise did not save the actual world-space noise position", diver)
                     || !check(helper, navigationTarget != null
                                     && navigationTarget.getZ() > diver.blockPosition().getZ(),
-                            "Noise investigation did not path toward the saved position", diver)
+                            "Open-area noise investigation did not path toward the saved position", diver)
+                    || !check(helper, diver.getTarget() == null,
+                            "Investigation noise directly assigned a combat target", diver)) {
+                return;
+            }
+
+            // Then put a real solid wall between the same diver and player.
+            // The saved noise may still be investigated, but must never aggro.
+            for (int x = 16; x <= 18; x++) {
+                for (int y = 2; y <= 6; y++) {
+                    helper.setBlock(new BlockPos(x, y, 19), Blocks.STONE);
+                }
+            }
+            if (!check(helper, !diver.hasLineOfSight(player),
+                    "The noise test wall did not actually occlude the player", diver)) {
+                return;
+            }
+            diver.getNavigation().stop();
+            setInt(diver, "noiseCooldown", 0);
+            MinecraftForge.EVENT_BUS.post(new TickEvent.PlayerTickEvent(TickEvent.Phase.END, player));
+            Vec3 behindWall = (Vec3) getField(diver, "heardNoise");
+            if (!check(helper, behindWall != null
+                            && behindWall.distanceToSqr(player.position()) < 1.0E-6D,
+                    "The occluded sprint noise was not saved for investigation", diver)
                     || !check(helper, diver.getTarget() == null,
                             "Noise through a solid wall caused direct target aggro", diver)) {
                 return;
