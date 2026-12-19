@@ -810,7 +810,14 @@ public final class BrassDiverGameTests {
             created.setPos(player.getX() + 119.0D, player.getY(), player.getZ());
             if (!check(helper, BrassDiverDirectorSpawner.hasLivingDiverWithin(
                             level, player, BrassDiverDirectorSpawner.UNIQUE_RADIUS),
-                    "A living diver at 119 blocks was not detected", created)) {
+                    "A living diver at 119 blocks was not detected [alive=" + created.isAlive()
+                            + ", loaded=" + livingDivers(level).contains(created)
+                            + ", targetKept=" + (created.getTarget() == player)
+                            + ", idleTicks=" + created.getNoTargetTicks()
+                            + ", distance=" + Math.sqrt(created.distanceToSqr(player))
+                            + ", aabb=" + created.getBoundingBox().intersects(
+                                    player.getBoundingBox().inflate(BrassDiverDirectorSpawner.UNIQUE_RADIUS)) + "]",
+                    created)) {
                 return;
             }
             created.setPos(player.getX() + 121.0D, player.getY(), player.getZ());
