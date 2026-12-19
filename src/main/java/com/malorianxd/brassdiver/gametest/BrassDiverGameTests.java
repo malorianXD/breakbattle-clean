@@ -55,13 +55,14 @@ public final class BrassDiverGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
     public static void attributesAndDimensions(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        int ambientInterval = diver.getAmbientSoundInterval();
         if (!check(helper, diver.getMaxHealth() == 300.0F, "Expected 300 max health", diver)
                 || !check(helper, diver.getAttributeValue(Attributes.ATTACK_DAMAGE) == 32.0D,
                         "Expected 32 attack damage", diver)
                 || !check(helper, Math.abs(diver.getAttributeValue(Attributes.MOVEMENT_SPEED) - 0.275D) < 1.0E-6D,
                         "Expected base movement speed 0.275 (exactly +10%)", diver)
-                || !check(helper, diver.getAmbientSoundInterval() == 1200,
-                        "Ambient sounds must use only the long vanilla timer", diver)
+                || !check(helper, ambientInterval >= 80 && ambientInterval <= 120,
+                        "Idle ambient sounds must use an 80-120 tick interval", diver)
                 || !check(helper, diver.getBbWidth() == 1.35F && diver.getBbHeight() == 3.85F,
                         "Unexpected entity dimensions", diver)) {
             return;
