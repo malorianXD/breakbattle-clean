@@ -4,6 +4,7 @@ import com.malorianxd.brassdiver.entity.BrassDiverEntity;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -15,15 +16,22 @@ public final class ChainRenderMath {
     private static final double START_RIGHT_OFFSET = 0.75D;
     private static final double START_HEIGHT = 2.05D;
     private static final double TARGET_CHEST_HEIGHT = 0.65D;
+    private static final double PLAYER_START_FORWARD = 0.45D;
+    private static final double PLAYER_START_RIGHT = 0.22D;
+    private static final double PLAYER_START_DROP = 0.18D;
 
     private ChainRenderMath() {
     }
 
+    public static Vec3 getEntityPosition(Entity entity, float partialTick) {
+        double x = Mth.lerp(partialTick, entity.xo, entity.getX());
+        double y = Mth.lerp(partialTick, entity.yo, entity.getY());
+        double z = Mth.lerp(partialTick, entity.zo, entity.getZ());
+        return new Vec3(x, y, z);
+    }
+
     public static Vec3 getDiverPosition(BrassDiverEntity diver, float partialTick) {
-        double diverX = Mth.lerp(partialTick, diver.xo, diver.getX());
-        double diverY = Mth.lerp(partialTick, diver.yo, diver.getY());
-        double diverZ = Mth.lerp(partialTick, diver.zo, diver.getZ());
-        return new Vec3(diverX, diverY, diverZ);
+        return getEntityPosition(diver, partialTick);
     }
 
     /** Returns the right-forearm spool position in unrotated world space. */
@@ -41,15 +49,31 @@ public final class ChainRenderMath {
         );
     }
 
+    /** Shared by the server spawn point and client renderer for the gun muzzle. */
+    public static Vec3 getPlayerHarpoonStartWorld(Player player, float partialTick) {
+        Vec3 eye = player.getEyePosition(partialTick);
+        Vec3 view = player.getViewVector(partialTick);
+        Vec3 horizontal = new Vec3(view.x, 0.0D, view.z);
+        if (horizontal.lengthSqr() < 1.0E-8D) {
+            float yaw = player.getYRot(partialTick) * Mth.DEG_TO_RAD;
+            horizontal = new Vec3(-Math.sin(yaw), 0.0D, Math.cos(yaw));
+        } else {
+            horizontal = horizontal.normalize();
+        }
+        Vec3 right = new Vec3(-horizontal.z, 0.0D, horizontal.x);
+        return eye.add(0.0D, -PLAYER_START_DROP, 0.0D)
+                .add(view.scale(PLAYER_START_FORWARD))
+                .add(right.scale(PLAYER_START_RIGHT));
+    }
+
     /** Returns the interpolated projectile position or a living target's chest. */
     public static Vec3 getEndWorld(Entity endpoint, float partialTick) {
-        double targetX = Mth.lerp(partialTick, endpoint.xo, endpoint.getX());
-        double targetY = Mth.lerp(partialTick, endpoint.yo, endpoint.getY());
-        double targetZ = Mth.lerp(partialTick, endpoint.zo, endpoint.getZ());
+        Vec3 position = getEntityPosition(endpoint, partialTick);
+        double targetY = position.y;
         if (endpoint instanceof LivingEntity) {
             targetY += endpoint.getBbHeight() * TARGET_CHEST_HEIGHT;
         }
-        return new Vec3(targetX, targetY, targetZ);
+        return new Vec3(position.x, targetY, position.z);
     }
 
     public static float getYaw(Vec3 vector) {

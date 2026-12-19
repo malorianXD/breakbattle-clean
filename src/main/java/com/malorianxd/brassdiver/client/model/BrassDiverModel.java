@@ -515,7 +515,7 @@ public class BrassDiverModel<T extends BrassDiverEntity> extends EntityModel<T> 
         this.harpoon.zRot = 0.0F;
     }
 
-    private static float groundOffset(ModelPart leg, ModelPart knee, ModelPart foot) {
+    protected static float groundOffset(ModelPart leg, ModelPart knee, ModelPart foot) {
         double thighAngle = leg.xRot;
         double shinAngle = thighAngle + knee.xRot;
         double footAngle = shinAngle + foot.xRot;

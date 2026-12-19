@@ -406,8 +406,10 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
             horizontal = horizontal.normalize();
         }
         Vec3 right = new Vec3(-horizontal.z, 0.0D, horizontal.x);
-        Vec3 tip = this.position().add(0.0D, 2.75D, 0.0D)
-                .add(horizontal.scale(-1.55D)).add(right.scale(0.85D));
+        // Approximate the animated model's torn end: the 0.8 hose now hangs
+        // from the backpack to upper-leg height instead of behind the helmet.
+        Vec3 tip = this.position().add(0.0D, 1.05D, 0.0D)
+                .add(horizontal.scale(-0.95D)).add(right.scale(0.38D));
         ServerLevel level = (ServerLevel) this.level;
         level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE,
                 tip.x, tip.y, tip.z, 1, 0.08D, 0.10D, 0.08D, 0.025D);

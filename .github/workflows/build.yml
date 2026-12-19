@@ -34,6 +34,11 @@ jobs:
           test -n "$jar_file"
           jar tf "$jar_file" | grep -E 'META-INF/mods.toml|assets/brassdiver/(textures/entity/brass_diver.png|textures/entity/brass_diver_eyes.png|sounds.json)|com/malorianxd/brassdiver/(BrassDiverMod.class|spawner/BrassDiverDirectorSpawner.class|client/renderer/BrassDiverEyesLayer.class)'
           jar tf "$jar_file" | grep -E 'assets/brassdiver/(textures/entity/broken_spear.png|textures/entity/broken_spear_eyes.png|models/item/broken_spear_spawn_egg.json|models/item/broken_spool.json)|data/brassdiver/loot_tables/entities/broken_spear.json|com/malorianxd/brassdiver/(entity/CorruptedBrassDiverEntity.class|client/renderer/CorruptedBrassDiverRenderer.class)'
+          jar tf "$jar_file" | grep -E 'assets/brassdiver/(models/item/harpoon_gun.json|textures/item/harpoon_gun_atlas.png|textures/item/broken_spool.png)|data/brassdiver/recipes/harpoon_gun.json|com/malorianxd/brassdiver/(item/HarpoonGunItem.class|entity/PlayerHarpoonEntity.class|client/renderer/PlayerHarpoonRenderer.class)'
+          if jar tf "$jar_file" | grep -q 'broken_spear_halo'; then
+            echo 'The removed Broken Spear light-cone texture must not be packaged.'
+            exit 1
+          fi
           if jar tf "$jar_file" | grep -q 'data/brassdiver/forge/biome_modifier/'; then
             echo 'Vanilla biome spawning must remain disabled.'
             exit 1
@@ -92,8 +97,8 @@ jobs:
           if [ "$status" -ne 0 ]; then
             exit "$status"
           fi
-          if ! grep -q 'All 27 required tests passed' gametest.log; then
-            echo 'The twenty-seven Brass Diver gameplay tests did not all pass.'
+          if ! grep -q 'All 30 required tests passed' gametest.log; then
+            echo 'The thirty Brass Diver gameplay tests did not all pass.'
             exit 1
           fi
 

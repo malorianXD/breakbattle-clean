@@ -4,6 +4,8 @@ import com.malorianxd.brassdiver.BrassDiverMod;
 import com.malorianxd.brassdiver.entity.BrassDiverEntity;
 import com.malorianxd.brassdiver.entity.CorruptedBrassDiverEntity;
 import com.malorianxd.brassdiver.entity.HarpoonEntity;
+import com.malorianxd.brassdiver.entity.PlayerHarpoonEntity;
+import com.malorianxd.brassdiver.item.HarpoonGunItem;
 import com.malorianxd.brassdiver.registry.ModEntities;
 import com.malorianxd.brassdiver.registry.ModItems;
 import com.malorianxd.brassdiver.spawner.BrassDiverDirectorSpawner;
@@ -16,6 +18,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -1066,6 +1069,161 @@ public final class BrassDiverGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = TEMPLATE, batch = "zzHarpoonGunBatch", timeoutTicks = 60)
+    public static void harpoonGunRegistryShotAndCooldown(GameTestHelper helper) {
+        clearHarpoonTestEntities(helper);
+        Item item = ModItems.HARPOON_GUN.get();
+        ItemStack stack = new ItemStack(item);
+        Player player = helper.makeMockPlayer();
+        BlockPos pos = helper.absolutePos(DIVER_POS);
+        player.setPos(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D);
+        player.setXRot(0.0F);
+        player.setYRot(0.0F);
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        try {
+            if (!check(helper, item instanceof HarpoonGunItem
+                            && stack.getMaxDamage() == 250 && stack.getMaxStackSize() == 1
+                            && HarpoonGunItem.COOLDOWN_TICKS == 40
+                            && PlayerHarpoonEntity.DAMAGE == 8.0F,
+                    "Harpoon gun registry, durability, stack size, cooldown or damage is wrong", null)
+                    || !check(helper, ModEntities.PLAYER_HARPOON.get() != null,
+                            "Player harpoon entity is not registered", null)) {
+                return;
+            }
+
+            item.use(helper.getLevel(), player, InteractionHand.MAIN_HAND);
+            List<PlayerHarpoonEntity> hooks = harpoonsOwnedBy(helper.getLevel(), player);
+            if (!check(helper, hooks.size() == 1
+                            && hooks.get(0).getState() == PlayerHarpoonEntity.HarpoonState.FLYING
+                            && player.getCooldowns().isOnCooldown(item),
+                    "Right click did not spawn one flying harpoon and start its cooldown", player)) {
+                return;
+            }
+
+            item.use(helper.getLevel(), player, InteractionHand.MAIN_HAND);
+            if (!check(helper, harpoonsOwnedBy(helper.getLevel(), player).size() == 1,
+                    "The 40-tick cooldown allowed an immediate second shot", player)) {
+                return;
+            }
+        } finally {
+            for (PlayerHarpoonEntity hook : harpoonsOwnedBy(helper.getLevel(), player)) {
+                hook.discard();
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, batch = "zzHarpoonGunBatch", timeoutTicks = 80)
+    public static void harpoonGunDamagesAndPullsEntity(GameTestHelper helper) {
+        clearHarpoonTestEntities(helper);
+        Player player = helper.makeMockPlayer();
+        BlockPos pos = helper.absolutePos(DIVER_POS);
+        player.setPos(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D);
+        player.setXRot(0.0F);
+        player.setYRot(0.0F);
+        ItemStack stack = new ItemStack(ModItems.HARPOON_GUN.get());
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        IronGolem target = target(helper, new BlockPos(17, 2, 21));
+        float before = target.getHealth();
+        AtomicBoolean attached = new AtomicBoolean();
+        AtomicBoolean pulled = new AtomicBoolean();
+        helper.onEachTick(() -> {
+            for (PlayerHarpoonEntity hook : harpoonsOwnedBy(helper.getLevel(), player)) {
+                if (hook.getState() == PlayerHarpoonEntity.HarpoonState.ENTITY
+                        && hook.getAttachedTarget() == target) {
+                    attached.set(true);
+                    Vec3 motion = target.getDeltaMovement();
+                    if (Math.hypot(motion.x, motion.z) > 0.40D && target.hurtMarked) {
+                        pulled.set(true);
+                    }
+                }
+            }
+        });
+
+        ModItems.HARPOON_GUN.get().use(helper.getLevel(), player, InteractionHand.MAIN_HAND);
+        helper.runAtTickTime(18, () -> {
+            try {
+                float damage = before - target.getHealth();
+                if (!check(helper, attached.get(),
+                        "The player harpoon did not attach to the real entity hit", target)
+                        || !check(helper, pulled.get(),
+                                "The entity hit did not apply a strong synchronized pull", target)
+                        || !check(helper, damage > 0.0F && damage <= PlayerHarpoonEntity.DAMAGE + 0.01F,
+                                "Player harpoon damage was outside the 8.0F physical hit: " + damage, target)
+                        || !check(helper, target.isAlive(), "The 8.0F test hit killed the healthy target", target)) {
+                    return;
+                }
+                helper.succeed();
+            } finally {
+                for (PlayerHarpoonEntity hook : harpoonsOwnedBy(helper.getLevel(), player)) {
+                    hook.discard();
+                }
+                target.discard();
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, batch = "zzHarpoonGunBatch", timeoutTicks = 80)
+    public static void harpoonGunGrapplesSolidBlock(GameTestHelper helper) {
+        clearHarpoonTestEntities(helper);
+        Player player = helper.makeMockPlayer();
+        BlockPos pos = helper.absolutePos(DIVER_POS);
+        player.setPos(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D);
+        player.setXRot(0.0F);
+        player.setYRot(0.0F);
+        double startZ = player.getZ();
+        ItemStack stack = new ItemStack(ModItems.HARPOON_GUN.get());
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        Map<BlockPos, BlockState> originalBlocks = new HashMap<>();
+        for (int x = 16; x <= 18; x++) {
+            for (int y = 2; y <= 5; y++) {
+                BlockPos wall = helper.absolutePos(new BlockPos(x, y, 21));
+                setWorldBlock(helper.getLevel(), wall, Blocks.STONE.defaultBlockState(), originalBlocks);
+            }
+        }
+
+        AtomicBoolean blockAttached = new AtomicBoolean();
+        AtomicBoolean pulled = new AtomicBoolean();
+        helper.onEachTick(() -> {
+            for (PlayerHarpoonEntity hook : harpoonsOwnedBy(helper.getLevel(), player)) {
+                if (hook.getState() == PlayerHarpoonEntity.HarpoonState.BLOCK) {
+                    blockAttached.set(true);
+                    Vec3 motion = player.getDeltaMovement();
+                    if (motion.z > 0.35D && player.hurtMarked) {
+                        pulled.set(true);
+                    }
+                    // The mock player is not in the level's player list, so
+                    // apply its synced velocity here to exercise release range.
+                    player.setPos(player.getX() + motion.x, player.getY() + motion.y,
+                            player.getZ() + motion.z);
+                }
+            }
+        });
+
+        ModItems.HARPOON_GUN.get().use(helper.getLevel(), player, InteractionHand.MAIN_HAND);
+        helper.runAtTickTime(14, () -> {
+            try {
+                if (!check(helper, blockAttached.get(),
+                        "The player harpoon did not latch onto the solid wall", player)
+                        || !check(helper, pulled.get(),
+                                "The block anchor did not pull the player toward the wall", player)
+                        || !check(helper, player.getZ() > startZ + 0.35D,
+                                "The grappled player did not move toward the impact point", player)) {
+                    return;
+                }
+                helper.succeed();
+            } finally {
+                for (PlayerHarpoonEntity hook : harpoonsOwnedBy(helper.getLevel(), player)) {
+                    hook.discard();
+                }
+                player.setDeltaMovement(Vec3.ZERO);
+                for (Map.Entry<BlockPos, BlockState> entry : originalBlocks.entrySet()) {
+                    helper.getLevel().setBlock(entry.getKey(), entry.getValue(), 3);
+                }
+            }
+        });
+    }
+
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
     public static void playerKillLoot(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
@@ -1117,6 +1275,33 @@ public final class BrassDiverGameTests {
             }
         }
         return count;
+    }
+
+    private static List<PlayerHarpoonEntity> harpoonsOwnedBy(ServerLevel level, Player player) {
+        List<PlayerHarpoonEntity> result = new ArrayList<>();
+        for (Entity entity : level.getAllEntities()) {
+            if (entity instanceof PlayerHarpoonEntity
+                    && ((PlayerHarpoonEntity) entity).getPlayerOwner() == player) {
+                result.add((PlayerHarpoonEntity) entity);
+            }
+        }
+        return result;
+    }
+
+    /** Later batches share a level with finished tests, so remove only old local test mobs. */
+    private static void clearHarpoonTestEntities(GameTestHelper helper) {
+        Vec3 center = Vec3.atCenterOf(helper.absolutePos(DIVER_POS));
+        List<Entity> leftovers = new ArrayList<>();
+        for (Entity entity : helper.getLevel().getAllEntities()) {
+            if ((entity instanceof BrassDiverEntity || entity instanceof IronGolem
+                    || entity instanceof PlayerHarpoonEntity)
+                    && entity.distanceToSqr(center) < 32.0D * 32.0D) {
+                leftovers.add(entity);
+            }
+        }
+        for (Entity entity : leftovers) {
+            entity.discard();
+        }
     }
 
     private static List<BrassDiverEntity> livingDivers(ServerLevel level) {

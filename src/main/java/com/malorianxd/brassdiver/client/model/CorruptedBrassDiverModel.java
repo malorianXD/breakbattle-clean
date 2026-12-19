@@ -17,17 +17,22 @@ import net.minecraft.util.Mth;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Corrupted-only hose geometry and asymmetrical, intermittent animation. */
+/** Corrupted-only hanging hose geometry and a heavy, asymmetric limping gait. */
 public final class CorruptedBrassDiverModel extends BrassDiverModel<CorruptedBrassDiverEntity> {
     public static final ModelLayerLocation LAYER_LOCATION = new ModelLayerLocation(
             new ResourceLocation(BrassDiverMod.MOD_ID, "broken_spear"), "main"
     );
     private static final int HOSE_SEGMENTS = 14;
+    private static final float REST_LEG_ANGLE = -0.09F;
+    private static final float REST_KNEE_ANGLE = 0.15F;
 
     private final List<ModelPart> hose = new ArrayList<>();
     private final List<Float> hoseBaseX = new ArrayList<>();
     private final List<Float> hoseBaseY = new ArrayList<>();
     private final List<Float> hoseBaseZ = new ArrayList<>();
+    private final List<Float> hoseBasePosX = new ArrayList<>();
+    private final List<Float> hoseBasePosY = new ArrayList<>();
+    private final List<Float> hoseBasePosZ = new ArrayList<>();
 
     public CorruptedBrassDiverModel(ModelPart root) {
         super(root);
@@ -37,41 +42,68 @@ public final class CorruptedBrassDiverModel extends BrassDiverModel<CorruptedBra
             this.hoseBaseX.add(segment.xRot);
             this.hoseBaseY.add(segment.yRot);
             this.hoseBaseZ.add(segment.zRot);
+            this.hoseBasePosX.add(segment.x);
+            this.hoseBasePosY.add(segment.y);
+            this.hoseBasePosZ.add(segment.z);
         }
     }
 
     public static LayerDefinition createBodyLayer() {
         MeshDefinition mesh = createMesh();
         PartDefinition helmet = mesh.getRoot().getChild("body").getChild("helmet");
-        // The curve runs from the helmet/backpack toward +Z (behind the
-        // model) and +X.  Its arc is about 28 pixels = 1.75 blocks long.
+
+        // The mount sits on the upper-right backpack/helmet base. Model +Y is
+        // down and +Z is behind, so every following point hangs lower along
+        // the back instead of projecting horizontally from the head.
+        helmet.addOrReplaceChild("corrupted_hose_mount", CubeListBuilder.create()
+                        .texOffs(0, 64).addBox(-2.2F, -1.8F, -1.4F, 4.4F, 3.6F, 3.2F)
+                        .texOffs(0, 192).addBox(-1.4F, -1.1F, 1.2F, 2.8F, 2.2F, 1.4F),
+                PartPose.offset(hoseX(0.0F), hoseY(0.0F), hoseZ(0.0F)));
+
         for (int i = 0; i < HOSE_SEGMENTS; i++) {
             float t = i / (float) (HOSE_SEGMENTS - 1);
-            float x = 7.0F + 7.0F * Mth.sin(t * ((float) Math.PI / 2.0F));
-            float y = -7.0F + 3.0F * Mth.sin(t * ((float) Math.PI));
-            float z = 6.0F + 26.0F * t;
-            float yaw = 0.18F + t * 0.42F;
-            float pitch = 0.10F * Mth.sin(t * ((float) Math.PI));
-            float roll = 0.08F * Mth.cos(t * ((float) Math.PI) * 2.0F);
+            float before = Math.max(0.0F, t - 1.0F / (HOSE_SEGMENTS - 1));
+            float after = Math.min(1.0F, t + 1.0F / (HOSE_SEGMENTS - 1));
+            float dx = hoseX(after) - hoseX(before);
+            float dy = hoseY(after) - hoseY(before);
+            float dz = hoseZ(after) - hoseZ(before);
+            float yaw = (float) Math.atan2(dx, dz);
+            float pitch = (float) -Math.atan2(dy, Math.sqrt(dx * dx + dz * dz));
+            float roll = (i & 1) == 0 ? 0.08F : -0.08F;
+
+            // Each corrugated section is aligned to the local tangent. The
+            // overlapping cuffs form a continuous heavy cable, not a ladder.
             CubeListBuilder cube = CubeListBuilder.create()
                     .texOffs(0, i % 2 == 0 ? 64 : 192)
-                    .addBox(-1.8F, -1.8F, -2.5F, 3.6F, 3.6F, 5.0F,
-                            new CubeDeformation(i % 2 == 0 ? 0.28F : 0.0F));
+                    .addBox(-1.45F, -1.45F, -2.35F, 2.9F, 2.9F, 4.7F,
+                            new CubeDeformation(i % 2 == 0 ? 0.24F : 0.0F));
             PartDefinition segment = helmet.addOrReplaceChild(
                     "corrupted_hose_" + i, cube,
-                    PartPose.offsetAndRotation(x, y, z, pitch, yaw, roll)
+                    PartPose.offsetAndRotation(hoseX(t), hoseY(t), hoseZ(t), pitch, yaw, roll)
             );
             if (i == HOSE_SEGMENTS - 1) {
-                // Unequal teeth make the end read as torn rather than a capped
-                // pipe.  They inherit the final segment's animated transform.
                 segment.addOrReplaceChild("torn_edge", CubeListBuilder.create()
-                                .texOffs(0, 64).addBox(-1.7F, -1.4F, 2.0F, 1.0F, 1.2F, 2.2F)
-                                .texOffs(0, 192).addBox(0.1F, -0.8F, 2.2F, 1.2F, 1.0F, 1.5F)
-                                .texOffs(0, 64).addBox(-0.8F, 0.8F, 2.1F, 1.0F, 1.1F, 1.8F),
+                                .texOffs(0, 64).addBox(-1.35F, -1.25F, 1.8F, 0.9F, 1.1F, 2.0F)
+                                .texOffs(0, 192).addBox(0.1F, -0.7F, 2.0F, 1.1F, 0.9F, 1.4F)
+                                .texOffs(0, 64).addBox(-0.7F, 0.7F, 1.9F, 0.9F, 1.0F, 1.6F),
                         PartPose.offset(0.0F, 0.0F, 0.0F));
             }
         }
         return LayerDefinition.create(mesh, 256, 256);
+    }
+
+    private static float hoseX(float t) {
+        return 4.0F + 2.4F * Mth.sin(t * ((float) Math.PI * 0.85F));
+    }
+
+    private static float hoseY(float t) {
+        // Strictly increasing Y: about 27 pixels of vertical drop. Together
+        // with the rearward bow, the cable is roughly 1.8 blocks long.
+        return 1.5F + 27.0F * t + 1.2F * Mth.sin(t * (float) Math.PI);
+    }
+
+    private static float hoseZ(float t) {
+        return 10.0F + 5.5F * Mth.sin(t * ((float) Math.PI * 0.75F)) + 1.5F * t;
     }
 
     @Override
@@ -82,21 +114,60 @@ public final class CorruptedBrassDiverModel extends BrassDiverModel<CorruptedBra
         float walk = entity.getWalkAmount(partialTick);
         float phase = entity.getWalkPhase(partialTick);
         float idle = Mth.sin(ageInTicks * 0.075F);
+        float attackRootY = this.root.y;
+        boolean slam = entity.getAttackType() == BrassDiverEntity.AttackType.OVERPRESSURE_SLAM;
+        float ordinaryAttack = !slam && entity.getAttackType() != BrassDiverEntity.AttackType.NONE
+                ? entity.getAttackWeight(ageInTicks) : 0.0F;
+        float gaitWeight = 1.0F - Mth.clamp(ordinaryAttack, 0.0F, 1.0F);
 
-        // A permanent asymmetric lean, a trailing whip arm and a short sharp
-        // right step are deliberately different from the ordinary gait.
-        this.body.zRot = 0.11F;
+        // A fixed sideways lean and a counter-tilted helmet remain visible at
+        // rest. Ordinary attack poses can still briefly take over these bones.
+        this.body.zRot = Mth.lerp(gaitWeight, this.body.zRot, 0.12F);
+        this.helmet.zRot -= 0.08F * gaitWeight;
+
+        // The left shoulder hangs near neutral instead of being rotated 90
+        // degrees behind the body. Its swing trails the torso by 0.85 radians.
         float delayedStride = Mth.cos(phase - 0.85F);
-        this.leftArm.xRot = 0.78F + delayedStride * 0.16F * walk + idle * 0.025F;
-        this.leftArm.zRot = -0.16F;
-        this.leftElbow.xRot = 0.42F + Math.max(0.0F, delayedStride) * 0.12F * walk;
+        float leftArmPose = 0.05F + delayedStride * 0.30F * walk + idle * 0.025F;
+        float leftElbowPose = -0.35F - Math.max(0.0F, delayedStride) * 0.16F * walk;
+        this.leftArm.xRot = Mth.lerp(gaitWeight, this.leftArm.xRot, leftArmPose);
+        this.leftArm.zRot = Mth.lerp(gaitWeight, this.leftArm.zRot, -0.12F);
+        this.leftElbow.xRot = Mth.lerp(gaitWeight, this.leftElbow.xRot, leftElbowPose);
 
-        float sharpStep = (float) Math.pow(Math.max(0.0F, Mth.sin(phase)), 10.0F) * walk;
-        this.rightLeg.xRot += sharpStep * 0.38F;
-        this.rightKnee.xRot += sharpStep * 0.52F;
-        this.rightFoot.xRot = -(this.rightLeg.xRot + this.rightKnee.xRot) + sharpStep * 0.18F;
-        // Model Y points down: this is a visible crouch on the sharp step.
-        this.root.y += sharpStep * 0.85F;
+        // Independent leg curves create a real limp: the right leg has a wide
+        // heavy stride, while the left has a short, delayed dragging step.
+        float rightCycle = Mth.sin(phase);
+        float leftCycle = Mth.sin(phase - 0.48F);
+        float rightLift = Math.max(0.0F, rightCycle) * walk;
+        float leftDrag = Math.max(0.0F, -leftCycle) * walk;
+        float heavyStep = (float) Math.pow(Math.max(0.0F, rightCycle), 6.0F) * walk;
+
+        float rightLegPose = REST_LEG_ANGLE - rightCycle * 0.88F * walk;
+        float rightKneePose = REST_KNEE_ANGLE + rightLift * 0.92F + heavyStep * 0.18F;
+        float rightFootPose = -(rightLegPose + rightKneePose) + rightLift * 0.24F;
+        float leftLegPose = REST_LEG_ANGLE + leftCycle * 0.24F * walk;
+        float leftKneePose = REST_KNEE_ANGLE + leftDrag * 0.30F;
+        float leftFootPose = -(leftLegPose + leftKneePose) - leftDrag * 0.20F;
+
+        this.rightLeg.xRot = Mth.lerp(gaitWeight, this.rightLeg.xRot, rightLegPose);
+        this.rightKnee.xRot = Mth.lerp(gaitWeight, this.rightKnee.xRot, rightKneePose);
+        this.rightFoot.xRot = Mth.lerp(gaitWeight, this.rightFoot.xRot, rightFootPose);
+        this.leftLeg.xRot = Mth.lerp(gaitWeight, this.leftLeg.xRot, leftLegPose);
+        this.leftKnee.xRot = Mth.lerp(gaitWeight, this.leftKnee.xRot, leftKneePose);
+        this.leftFoot.xRot = Mth.lerp(gaitWeight, this.leftFoot.xRot, leftFootPose);
+        this.rightLeg.zRot = Mth.lerp(gaitWeight, this.rightLeg.zRot, -rightLift * 0.10F);
+        this.leftLeg.zRot = Mth.lerp(gaitWeight, this.leftLeg.zRot, leftDrag * 0.06F);
+
+        // Recompute sole contact after replacing the base stride, then add a
+        // positive model-Y crouch as weight transfers onto the dragging leg.
+        float corruptedRootY = Math.min(
+                groundOffset(this.leftLeg, this.leftKnee, this.leftFoot),
+                groundOffset(this.rightLeg, this.rightKnee, this.rightFoot)
+        );
+        float weightTransfer = (float) Math.pow(
+                Math.max(0.0F, Mth.sin(phase - 0.35F)), 4.0F) * walk;
+        corruptedRootY += (0.45F + 1.55F * weightTransfer) * walk;
+        this.root.y = Mth.lerp(gaitWeight, attackRootY, corruptedRootY);
 
         if (entity.isCorruptedTwitching()) {
             float direction = (entity.tickCount & 1) == 0 ? 1.0F : -1.0F;
@@ -105,13 +176,19 @@ public final class CorruptedBrassDiverModel extends BrassDiverModel<CorruptedBra
         }
 
         for (int i = 0; i < this.hose.size(); i++) {
+            float t = i / (float) (HOSE_SEGMENTS - 1);
             ModelPart segment = this.hose.get(i);
+            // The mount remains fixed; increasing sway toward the torn end
+            // keeps the cable connected while it moves under its own weight.
+            segment.x = this.hoseBasePosX.get(i) + Mth.sin(ageInTicks * 0.09F + i * 0.38F) * 0.12F * t;
+            segment.y = this.hoseBasePosY.get(i) + Mth.cos(ageInTicks * 0.07F + i * 0.31F) * 0.06F * t;
+            segment.z = this.hoseBasePosZ.get(i) + Mth.sin(ageInTicks * 0.08F + i * 0.27F) * 0.10F * t;
             segment.xRot = this.hoseBaseX.get(i) + Mth.sin(ageInTicks * 0.13F + i * 0.7F) * 0.035F;
             segment.yRot = this.hoseBaseY.get(i) + Mth.cos(ageInTicks * 0.09F + i * 0.4F) * 0.025F;
             segment.zRot = this.hoseBaseZ.get(i) + Mth.sin(ageInTicks * 0.17F + i * 0.5F) * 0.045F;
         }
 
-        if (entity.getAttackType() == BrassDiverEntity.AttackType.OVERPRESSURE_SLAM) {
+        if (slam) {
             this.animateOverpressureSlam(entity, partialTick, ageInTicks);
         }
     }

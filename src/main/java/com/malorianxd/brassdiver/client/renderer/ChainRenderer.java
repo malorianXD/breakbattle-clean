@@ -2,6 +2,7 @@ package com.malorianxd.brassdiver.client.renderer;
 
 import com.malorianxd.brassdiver.BrassDiverMod;
 import com.malorianxd.brassdiver.entity.BrassDiverEntity;
+import com.malorianxd.brassdiver.entity.PlayerHarpoonEntity;
 import com.malorianxd.brassdiver.util.ChainRenderMath;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -14,6 +15,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 /** Volume-metal chain links and an oriented 3D hook anchored to world entities. */
@@ -33,6 +35,7 @@ final class ChainRenderer {
     private static final int LINK_SEGMENTS = 8;
     private static final int MAX_LINKS = 96;
     private static final double EMBEDDED_HOOK_TIP_LENGTH = 0.26D;
+    private static final double FLYING_HOOK_TIP_LENGTH = 0.46D;
 
     private static final Vec3 STEEL = new Vec3(0.42D, 0.48D, 0.50D);
     private static final Vec3 DARK_STEEL = new Vec3(0.30D, 0.35D, 0.37D);
@@ -85,6 +88,44 @@ final class ChainRenderer {
                 renderHook(poseStack, bufferSource, hookBase,
                         new Vec3(0.0D, 0.0D, 1.0D), true, packedLight);
             }
+        } finally {
+            poseStack.popPose();
+        }
+    }
+
+    /** Draws the player gun's chain and tip in the projectile renderer's pose. */
+    static void render(PlayerHarpoonEntity harpoon, float partialTick, PoseStack poseStack,
+                       MultiBufferSource bufferSource, int packedLight) {
+        Player owner = harpoon.getPlayerOwner();
+        if (owner == null) {
+            return;
+        }
+        Entity endpoint = harpoon.getChainEndpoint();
+        Vec3 startWorld = ChainRenderMath.getPlayerHarpoonStartWorld(owner, partialTick);
+        Vec3 endWorld = ChainRenderMath.getEndWorld(endpoint, partialTick);
+        Vec3 projectilePosition = ChainRenderMath.getEntityPosition(harpoon, partialTick);
+        Vec3 vector = endWorld.subtract(startWorld);
+        double length = vector.length();
+        if (!Double.isFinite(length) || length < 1.0E-4D) {
+            return;
+        }
+
+        poseStack.pushPose();
+        try {
+            // EntityRenderer has translated to the projectile, not the player.
+            poseStack.translate(
+                    startWorld.x - projectilePosition.x,
+                    startWorld.y - projectilePosition.y,
+                    startWorld.z - projectilePosition.z
+            );
+            poseStack.mulPose(Vector3f.YP.rotation(ChainRenderMath.getYaw(vector)));
+            poseStack.mulPose(Vector3f.XP.rotation(ChainRenderMath.getPitch(vector)));
+            drawLinks(poseStack, bufferSource, length, packedLight);
+
+            boolean embedded = harpoon.isAttached();
+            double tipLength = embedded ? EMBEDDED_HOOK_TIP_LENGTH : FLYING_HOOK_TIP_LENGTH;
+            renderHook(poseStack, bufferSource, new Vec3(0.0D, 0.0D, length - tipLength),
+                    new Vec3(0.0D, 0.0D, 1.0D), embedded, packedLight);
         } finally {
             poseStack.popPose();
         }
@@ -151,7 +192,7 @@ final class ChainRenderer {
         drawBox(consumer, pose, position.add(forward.scale(-0.18D)),
                 forward, side, up, 0.065D, 0.14D, 0.14D, BRASS, packedLight);
 
-        double pointLength = embedded ? EMBEDDED_HOOK_TIP_LENGTH : 0.46D;
+        double pointLength = embedded ? EMBEDDED_HOOK_TIP_LENGTH : FLYING_HOOK_TIP_LENGTH;
         Vec3 base = position.add(forward.scale(embedded ? 0.0D : 0.06D));
         Vec3 point = position.add(forward.scale(pointLength));
         drawPyramid(consumer, pose, base, point, side, up,

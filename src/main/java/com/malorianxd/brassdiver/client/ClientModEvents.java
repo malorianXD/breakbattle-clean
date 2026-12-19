@@ -6,6 +6,7 @@ import com.malorianxd.brassdiver.client.model.CorruptedBrassDiverModel;
 import com.malorianxd.brassdiver.client.renderer.BrassDiverRenderer;
 import com.malorianxd.brassdiver.client.renderer.CorruptedBrassDiverRenderer;
 import com.malorianxd.brassdiver.client.renderer.HarpoonRenderer;
+import com.malorianxd.brassdiver.client.renderer.PlayerHarpoonRenderer;
 import com.malorianxd.brassdiver.registry.ModEntities;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.EntityRenderersEvent;
@@ -19,6 +20,7 @@ public final class ClientModEvents {
         event.registerEntityRenderer(ModEntities.BRASS_DIVER.get(), BrassDiverRenderer::new);
         event.registerEntityRenderer(ModEntities.BROKEN_SPEAR.get(), CorruptedBrassDiverRenderer::new);
         event.registerEntityRenderer(ModEntities.HARPOON.get(), HarpoonRenderer::new);
+        event.registerEntityRenderer(ModEntities.PLAYER_HARPOON.get(), PlayerHarpoonRenderer::new);
     }
 
     @SubscribeEvent
