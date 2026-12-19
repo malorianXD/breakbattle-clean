@@ -1203,6 +1203,8 @@ public final class BrassDiverGameTests {
     @GameTest(template = TEMPLATE, batch = "zPressureBatch", timeoutTicks = 60)
     public static void pressureResetVentsThroughWallAfter100BlockedTicks(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
+        Difficulty previousDifficulty = level.getDifficulty();
+        level.getServer().setDifficulty(Difficulty.NORMAL, false);
         for (int x = 16; x <= 18; x++) {
             for (int y = 2; y <= 5; y++) {
                 helper.setBlock(new BlockPos(x, y, 19), Blocks.STONE);
@@ -1212,6 +1214,7 @@ public final class BrassDiverGameTests {
         }
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
         ServerPlayer player = spawnServerPlayer(helper, helper.absolutePos(new BlockPos(15, 2, 21)));
+        player.getAbilities().invulnerable = false;
         float initialHealth = player.getHealth();
         try {
             setInt(diver, "globalCooldown", 0);
@@ -1234,12 +1237,18 @@ public final class BrassDiverGameTests {
             MobEffectInstance darkness = player.getEffect(MobEffects.DARKNESS);
             MobEffectInstance confusion = player.getEffect(MobEffects.CONFUSION);
             float firstDamage = initialHealth - player.getHealth();
+            String pressureState = "vent=" + diver.isPressureVenting()
+                    + ", blocked=" + getField(diver, "pressureBlockedTicks")
+                    + ", damage=" + firstDamage
+                    + ", darkness=" + (darkness == null ? "null" : darkness.getDuration())
+                    + ", confusion=" + (confusion == null ? "null" : confusion.getDuration());
             if (!check(helper, diver.isPressureVenting()
                             && BrassDiverEntity.PRESSURE_VENT_DAMAGE == 2.0F
                             && firstDamage > 0.0F && firstDamage <= 2.01F
                             && darkness != null && darkness.getDuration() == 80
                             && confusion != null && confusion.getDuration() == 100,
-                    "Pressure vent did not apply its wall-crossing effects on tick 101", player)) {
+                    "Pressure vent did not apply its wall-crossing effects on tick 101: " + pressureState,
+                    player)) {
                 return;
             }
 
@@ -1265,6 +1274,7 @@ public final class BrassDiverGameTests {
             if (!player.isRemoved()) {
                 level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
             }
+            level.getServer().setDifficulty(previousDifficulty, false);
         }
         helper.succeed();
     }
@@ -1298,6 +1308,7 @@ public final class BrassDiverGameTests {
         BlockPos playerWorld = helper.absolutePos(new BlockPos(15, 2, 20));
         ServerPlayer player = spawnServerPlayer(helper, playerWorld);
         player.setPos(playerWorld.getX() + 2.5D, playerWorld.getY(), playerWorld.getZ() + 0.5D);
+        player.getAbilities().invulnerable = false;
         player.setHealth(20.0F);
         Object goal = null;
         try {
@@ -1350,12 +1361,16 @@ public final class BrassDiverGameTests {
             tick.invoke(goal);
             float throwDamage = healthBeforeThrow - player.getHealth();
             Vec3 throwMotion = player.getDeltaMovement();
+            String throwState = "tick=" + diver.getAttackTick() + ", damage=" + throwDamage
+                    + ", motion=" + throwMotion + ", hurtMarked=" + player.hurtMarked
+                    + ", grabbedId=" + diver.getGrabbedTargetId();
             if (!check(helper, diver.getAttackTick() == BrassDiverEntity.TUNNEL_GRAB_THROW_TICK
                             && BrassDiverEntity.TUNNEL_GRAB_DAMAGE == 8.0F
                             && throwDamage > 0.0F && throwDamage <= 8.01F
                             && throwMotion.z > 0.35D && throwMotion.y >= 0.55D
                             && player.hurtMarked && diver.getGrabbedTargetId() == -1,
-                    "Tunnel grab throw did not apply damage and backward knockback", player)) {
+                    "Tunnel grab throw did not apply damage and backward knockback: " + throwState,
+                    player)) {
                 return;
             }
             for (int i = BrassDiverEntity.TUNNEL_GRAB_THROW_TICK + 1;
