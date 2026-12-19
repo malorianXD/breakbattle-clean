@@ -951,8 +951,12 @@ public final class BrassDiverGameTests {
             // are under test, not an accidental surface occlusion.
             diver.setPos(diver.getX(), 150.0D, diver.getZ());
             player.setPos(diver.getX() + 20.0D, diver.getY(), diver.getZ());
-            player.setXRot(0.0F);
-            player.setYRot(-90.0F); // Look away from the diver at -X.
+            // A mock player has no server connection tick to copy body yaw into
+            // yHeadRot. Deliberately diverge current/old body and head rotations:
+            // the server crosshair must follow body yaw, not LivingEntity's
+            // head-lerped view vector. Head yaw points at the diver while the
+            // body looks away in this first case.
+            setStalkFixtureRotations(player, -90.0F, 90.0F);
             diver.beginStalk(player);
             Method tick = BrassDiverEntity.class.getDeclaredMethod("tickStalk");
             tick.setAccessible(true);
@@ -963,20 +967,25 @@ public final class BrassDiverGameTests {
             }
             tick.invoke(diver);
             if (!check(helper, diver.isStalking() && diver.getStalkTicks() == 299,
-                    "Looking away ended the stalk early", diver)) {
+                    "Looking away ended the stalk early even though only the stale head yaw aimed at the diver",
+                    diver)) {
                 return;
             }
 
-            player.setYRot(90.0F); // Look directly at the diver at -X.
+            // Now the body looks directly at the diver at -X while both current
+            // and old head yaw point away. This is the inverse regression case.
+            setStalkFixtureRotations(player, 90.0F, -90.0F);
             tick.invoke(diver);
             if (!check(helper, !diver.isStalking() && diver.getTarget() == player,
                     "Direct crosshair contact did not start hunting: distance=" + diver.distanceTo(player)
-                            + ", los=" + diver.hasLineOfSight(player) + ", yaw=" + player.getYRot()
-                            + ", pitch=" + player.getXRot() + ", stalk=" + diver.getStalkTicks(), diver)) {
+                            + ", los=" + diver.hasLineOfSight(player) + ", bodyYaw=" + player.getYRot()
+                            + ", headYaw=" + player.getYHeadRot() + ", oldBodyYaw=" + player.yRotO
+                            + ", oldHeadYaw=" + player.yHeadRotO + ", pitch=" + player.getXRot()
+                            + ", stalk=" + diver.getStalkTicks(), diver)) {
                 return;
             }
 
-            player.setYRot(-90.0F);
+            setStalkFixtureRotations(player, -90.0F, 90.0F);
             diver.beginStalk(player);
             player.setPos(diver.getX() + 13.0D, diver.getY(), diver.getZ());
             tick.invoke(diver);
@@ -985,6 +994,10 @@ public final class BrassDiverGameTests {
             }
 
             player.setPos(diver.getX() + 20.0D, diver.getY(), diver.getZ());
+            // Keep the head aimed at the diver throughout the timeout case;
+            // only the body/crosshair looks away, so a head-based ray would
+            // incorrectly end the stalk on its first tick.
+            setStalkFixtureRotations(player, -90.0F, 90.0F);
             diver.beginStalk(player);
             for (int i = 0; i < BrassDiverEntity.STALK_TICKS; i++) {
                 tick.invoke(diver);
@@ -1003,18 +1016,37 @@ public final class BrassDiverGameTests {
         helper.succeed();
     }
 
+    private static void setStalkFixtureRotations(Player player, float bodyYaw, float headYaw) {
+        player.setYRot(bodyYaw);
+        player.yRotO = -bodyYaw;
+        player.setXRot(0.0F);
+        player.xRotO = 30.0F;
+        player.setYHeadRot(headYaw);
+        player.yHeadRotO = -headYaw;
+    }
+
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
     public static void postKillRetreatBlocksReAggroAndDiscardsBothVariants(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BrassDiverEntity ordinary = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
         CorruptedBrassDiverEntity corrupted = helper.spawnWithNoFreeWill(
                 ModEntities.BROKEN_SPEAR.get(), DIVER_POS);
-        Player player = helper.makeMockPlayer();
         try {
             Method tick = BrassDiverEntity.class.getDeclaredMethod("tickPostKillDespawn");
             tick.setAccessible(true);
+            boolean firstVariant = true;
             for (BrassDiverEntity diver : new BrassDiverEntity[]{ordinary, corrupted}) {
-                BrassDiverDirectorSpawner.clearServerSpawnCooldown(level);
+                // Use a different player for the second variant: this is a
+                // genuine later kill, not another notification for the first
+                // death. Its cooldown must refresh the shared server gate.
+                Player player = helper.makeMockPlayer();
+                if (firstVariant) {
+                    BrassDiverDirectorSpawner.clearServerSpawnCooldown(level);
+                } else if (!check(helper,
+                        BrassDiverDirectorSpawner.getServerSpawnCooldownTicks(level) == 17999,
+                        "The distinct-kill fixture did not retain the first server cooldown", diver)) {
+                    return;
+                }
                 player.setPos(diver.getX() + 2.0D, diver.getY(), diver.getZ());
                 diver.setTarget(player);
                 diver.awardKillScore(player, 0, DamageSource.mobAttack(diver));
@@ -1030,7 +1062,28 @@ public final class BrassDiverGameTests {
                         "A retreating diver re-acquired its dead player", diver)) {
                     return;
                 }
-                for (int i = 0; i < 899; i++) {
+
+                // Advance both timers once, then report the same death through
+                // vanilla kill credit and Forge's death-event entry point.
+                // Neither duplicate may restart retreat or the server cooldown.
+                BrassDiverDirectorSpawner.tickServerCooldown(level.getServer());
+                tick.invoke(diver);
+                if (!check(helper, diver.getPostKillDespawnTicks() == 899
+                                && BrassDiverDirectorSpawner.getServerSpawnCooldownTicks(level) == 17999,
+                        "The duplicate-kill fixture did not advance both timers exactly once", diver)) {
+                    return;
+                }
+                diver.awardKillScore(player, 0, DamageSource.mobAttack(diver));
+                BrassDiverDirectorSpawner.onPlayerKill(diver, player);
+                if (!check(helper, diver.getPostKillDespawnTicks() == 899
+                                && BrassDiverDirectorSpawner.getServerSpawnCooldownTicks(level) == 17999,
+                        "A duplicate kill notification restarted retreat or the server cooldown", diver)) {
+                    return;
+                }
+
+                // One tick has already elapsed; advance the remaining 898 to
+                // reach the exact pre-despawn boundary at one tick remaining.
+                for (int i = 1; i < 899; i++) {
                     tick.invoke(diver);
                 }
                 if (!check(helper, !diver.isRemoved() && diver.getPostKillDespawnTicks() == 1,
@@ -1042,6 +1095,7 @@ public final class BrassDiverGameTests {
                         "Post-kill diver did not silently discard on tick 900", diver)) {
                     return;
                 }
+                firstVariant = false;
             }
         } catch (ReflectiveOperationException exception) {
             helper.fail("Could not exercise post-kill retreat: " + exception, ordinary);

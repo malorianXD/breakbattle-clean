@@ -119,6 +119,14 @@ public final class BrassDiverDirectorSpawner {
         if (diver == null || player == null || diver.level.isClientSide || !(diver.level instanceof ServerLevel)) {
             return;
         }
+        // Forge's death event and vanilla kill credit can report the same death.
+        // A diver cannot make a distinct kill while retreating because all of
+        // its harm paths are guarded, so its active retreat identifies the
+        // duplicate callback. Another diver has independent state and can still
+        // refresh the one server-wide cooldown for a genuine later kill.
+        if (diver.isPostKillDespawning()) {
+            return;
+        }
         diver.beginPostKillDespawn(player);
         startServerSpawnCooldown((ServerLevel) diver.level);
     }
