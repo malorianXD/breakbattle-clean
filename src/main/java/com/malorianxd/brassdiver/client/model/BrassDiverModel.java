@@ -178,12 +178,16 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
                         .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-3.5F, 22.0F, -3.5F, 7.0F, 4.0F, 7.0F),
                 PartPose.offset(-13.0F, -17.0F, 0.0F));
 
+        // A roughly three-block spear, centred on the grip rather than hanging
+        // from it. The existing arm thrust therefore carries the tip forward.
         rightArm.addOrReplaceChild("harpoon", CubeListBuilder.create()
-                        .texOffs(LEATHER_U, LEATHER_V).addBox(-0.8F, 0.0F, -0.8F, 1.6F, 14.0F, 1.6F)
-                        .texOffs(STEEL_U, STEEL_V).addBox(-1.8F, 13.0F, -0.6F, 3.6F, 4.0F, 1.2F)
-                        .texOffs(BRASS_U, BRASS_V).addBox(-3.0F, 12.0F, -0.5F, 1.4F, 3.0F, 1.0F)
-                        .texOffs(BRASS_U, BRASS_V).addBox(1.6F, 12.0F, -0.5F, 1.4F, 3.0F, 1.0F)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-1.4F, 2.0F, -1.4F, 2.8F, 2.0F, 2.8F),
+                        .texOffs(LEATHER_U, LEATHER_V).addBox(-1.2F, -20.0F, -1.2F, 2.4F, 34.0F, 2.4F)
+                        .texOffs(STEEL_U, STEEL_V).addBox(-2.0F, 14.0F, -0.8F, 4.0F, 8.0F, 1.6F)
+                        .texOffs(STEEL_U, STEEL_V).addBox(-1.0F, 22.0F, -0.5F, 2.0F, 3.0F, 1.0F)
+                        .texOffs(BRASS_U, BRASS_V).addBox(-3.4F, 13.0F, -0.6F, 1.6F, 5.0F, 1.2F)
+                        .texOffs(BRASS_U, BRASS_V).addBox(1.8F, 13.0F, -0.6F, 1.6F, 5.0F, 1.2F)
+                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-1.8F, -2.0F, -1.8F, 3.6F, 3.0F, 3.6F)
+                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-1.8F, -22.0F, -1.8F, 3.6F, 3.0F, 3.6F),
                 PartPose.offset(0.0F, 18.0F, -5.0F));
     }
 

@@ -3,63 +3,63 @@
     "category": "hostile",
     "subtitle": "subtitles.brassdiver.brass_diver.ambient",
     "sounds": [
-      { "name": "brassdiver:brass_diver/ambient", "volume": 0.75, "pitch": 0.72 }
+      { "name": "brassdiver:brass_diver/ambient", "volume": 0.55 }
     ]
   },
   "brass_diver.hurt": {
     "category": "hostile",
     "subtitle": "subtitles.brassdiver.brass_diver.hurt",
     "sounds": [
-      { "name": "brassdiver:brass_diver/hurt", "volume": 1.0, "pitch": 0.68 }
+      { "name": "brassdiver:brass_diver/hurt", "volume": 1.0 }
     ]
   },
   "brass_diver.death": {
     "category": "hostile",
     "subtitle": "subtitles.brassdiver.brass_diver.death",
     "sounds": [
-      { "name": "brassdiver:brass_diver/death", "volume": 1.0, "pitch": 0.55 }
+      { "name": "brassdiver:brass_diver/death", "volume": 1.0 }
     ]
   },
   "brass_diver.step": {
     "category": "hostile",
     "subtitle": "subtitles.brassdiver.brass_diver.step",
     "sounds": [
-      { "name": "brassdiver:brass_diver/step", "volume": 0.55, "pitch": 0.6 }
+      { "name": "brassdiver:brass_diver/step", "volume": 1.0 }
     ]
   },
   "brass_diver.attack_crush": {
     "category": "hostile",
     "subtitle": "subtitles.brassdiver.brass_diver.attack_crush",
     "sounds": [
-      { "name": "brassdiver:brass_diver/attack_crush", "volume": 1.0, "pitch": 0.62 }
+      { "name": "brassdiver:brass_diver/attack_crush", "volume": 1.0 }
     ]
   },
   "brass_diver.attack_harpoon": {
     "category": "hostile",
     "subtitle": "subtitles.brassdiver.brass_diver.attack_harpoon",
     "sounds": [
-      { "name": "brassdiver:brass_diver/attack_harpoon", "volume": 1.0, "pitch": 0.7 }
+      { "name": "brassdiver:brass_diver/attack_harpoon", "volume": 1.0 }
     ]
   },
   "brass_diver.attack_burst": {
     "category": "hostile",
     "subtitle": "subtitles.brassdiver.brass_diver.attack_burst",
     "sounds": [
-      { "name": "brassdiver:brass_diver/attack_burst", "volume": 1.0, "pitch": 0.5 }
+      { "name": "brassdiver:brass_diver/attack_burst", "volume": 1.0 }
     ]
   },
   "brass_diver.harpoon_hit": {
     "category": "hostile",
     "subtitle": "subtitles.brassdiver.brass_diver.harpoon_hit",
     "sounds": [
-      { "name": "brassdiver:brass_diver/harpoon_hit", "volume": 1.0, "pitch": 0.72 }
+      { "name": "brassdiver:brass_diver/harpoon_hit", "volume": 1.0 }
     ]
   },
   "brass_diver.valve": {
     "category": "hostile",
     "subtitle": "subtitles.brassdiver.brass_diver.valve",
     "sounds": [
-      { "name": "brassdiver:brass_diver/valve", "volume": 0.8, "pitch": 0.62 }
+      { "name": "brassdiver:brass_diver/valve", "volume": 0.8 }
     ]
   }
 }

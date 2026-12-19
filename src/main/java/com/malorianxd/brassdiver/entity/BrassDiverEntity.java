@@ -65,7 +65,7 @@ public class BrassDiverEntity extends Monster {
         return Monster.createMobAttributes()
                 // Minecraft stores health in half-hearts: 300 = 150 hearts.
                 .add(Attributes.MAX_HEALTH, 300.0D)
-                .add(Attributes.MOVEMENT_SPEED, 0.25D)
+                .add(Attributes.MOVEMENT_SPEED, 0.275D)
                 .add(Attributes.ATTACK_DAMAGE, 32.0D)
                 .add(Attributes.FOLLOW_RANGE, 40.0D)
                 .add(Attributes.ARMOR, 18.0D)
@@ -113,10 +113,6 @@ public class BrassDiverEntity extends Monster {
             this.harpoonCooldown = Math.max(0, this.harpoonCooldown - 1);
             this.burstCooldown = Math.max(0, this.burstCooldown - 1);
         }
-
-        if (this.random.nextInt(1100) == 0) {
-            this.playSound(ModSounds.AMBIENT.get(), 0.65F, 0.62F);
-        }
     }
 
     @Override
@@ -131,12 +127,21 @@ public class BrassDiverEntity extends Monster {
 
     @Override
     protected void playStepSound(BlockPos pos, BlockState state) {
-        this.playSound(ModSounds.STEP.get(), 0.32F, 0.55F);
+        // Keep vanilla's movement-distance trigger, but use a short, audible
+        // footfall instead of a quiet, slowed-down noise tail.
+        this.playSound(ModSounds.STEP.get(), 0.9F, 0.8F);
     }
 
     @Override
     protected SoundEvent getAmbientSound() {
         return ModSounds.AMBIENT.get();
+    }
+
+    @Override
+    public int getAmbientSoundInterval() {
+        // Mob.baseTick() is the sole ambient trigger. A long interval prevents
+        // the old manual aiStep() roll and vanilla timer from overlapping.
+        return 1200;
     }
 
     @Override
@@ -151,12 +156,12 @@ public class BrassDiverEntity extends Monster {
 
     @Override
     protected float getSoundVolume() {
-        return 1.35F;
+        return 1.0F;
     }
 
     @Override
     public float getVoicePitch() {
-        return 0.62F;
+        return 0.85F;
     }
 
     public AttackType getAttackType() {
@@ -185,7 +190,7 @@ public class BrassDiverEntity extends Monster {
         this.entityData.set(DATA_ATTACK_ID, attack.id);
         this.entityData.set(DATA_ATTACK_TICK, 0);
         this.level.broadcastEntityEvent(this, (byte) attack.eventId);
-        this.playSound(ModSounds.VALVE.get(), 1.0F, attack == AttackType.PRESSURE_BURST ? 0.45F : 0.7F);
+        this.playSound(ModSounds.VALVE.get(), 0.9F, attack == AttackType.PRESSURE_BURST ? 0.65F : 0.85F);
     }
 
     private void finishAttack(AttackType attack) {
@@ -283,7 +288,7 @@ public class BrassDiverEntity extends Monster {
         harpoon.setBaseDamage(24.0D);
         harpoon.shoot(direction.x, direction.y, direction.z, 1.7F, 0.25F);
         this.level.addFreshEntity(harpoon);
-        this.playSound(ModSounds.HARPOON.get(), 1.45F, 0.68F);
+        this.playSound(ModSounds.HARPOON.get(), 1.25F, 1.0F);
     }
 
     /** A radial valve vent. It has no beam, no sonic boom and no darkness effect. */

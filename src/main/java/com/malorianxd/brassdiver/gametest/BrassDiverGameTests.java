@@ -44,6 +44,10 @@ public final class BrassDiverGameTests {
         if (!check(helper, diver.getMaxHealth() == 300.0F, "Expected 300 max health", diver)
                 || !check(helper, diver.getAttributeValue(Attributes.ATTACK_DAMAGE) == 32.0D,
                         "Expected 32 attack damage", diver)
+                || !check(helper, Math.abs(diver.getAttributeValue(Attributes.MOVEMENT_SPEED) - 0.275D) < 1.0E-6D,
+                        "Expected base movement speed 0.275 (exactly +10%)", diver)
+                || !check(helper, diver.getAmbientSoundInterval() == 1200,
+                        "Ambient sounds must use only the long vanilla timer", diver)
                 || !check(helper, diver.getBbWidth() == 1.35F && diver.getBbHeight() == 3.85F,
                         "Unexpected entity dimensions", diver)) {
             return;

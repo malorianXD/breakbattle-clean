@@ -19,12 +19,14 @@ public class HarpoonEntity extends AbstractArrow {
     public HarpoonEntity(EntityType<HarpoonEntity> type, Level level) {
         super(type, level);
         this.pickup = Pickup.DISALLOWED;
+        this.setSoundEvent(ModSounds.HARPOON_HIT.get());
     }
 
     public HarpoonEntity(EntityType<HarpoonEntity> type, LivingEntity owner, Level level) {
         super(type, owner, level);
         this.pickup = Pickup.DISALLOWED;
         this.setBaseDamage(24.0D);
+        this.setSoundEvent(ModSounds.HARPOON_HIT.get());
     }
 
     @Override
@@ -40,13 +42,14 @@ public class HarpoonEntity extends AbstractArrow {
     @Override
     protected void onHitEntity(EntityHitResult hitResult) {
         Entity hitEntity = hitResult.getEntity();
+        // AbstractArrow plays the configured HARPOON_HIT once instead of the
+        // default arrow sound. Adding another playSound here would double it.
         super.onHitEntity(hitResult);
         if (!this.level.isClientSide && hitEntity instanceof LivingEntity) {
             LivingEntity living = (LivingEntity) hitEntity;
             if (living.isAlive()) {
                 living.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 55, 1), this.getOwner());
                 living.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 75, 0), this.getOwner());
-                this.playSound(ModSounds.HARPOON_HIT.get(), 1.25F, 0.7F);
             }
         }
     }
