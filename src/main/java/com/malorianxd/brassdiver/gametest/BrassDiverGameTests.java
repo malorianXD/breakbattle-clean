@@ -807,21 +807,21 @@ public final class BrassDiverGameTests {
                 return;
             }
 
-            created.setPos(player.getX() + 119.0D, player.getY(), player.getZ());
-            if (!check(helper, BrassDiverDirectorSpawner.hasLivingDiverWithin(
+            // Move the mock player, not the non-persistent diver. Teleporting the
+            // diver into an unloaded section removes it from LevelEntityGetter and
+            // would test chunk visibility instead of the 120-block radius rule.
+            player.setPos(created.getX() - 119.0D, created.getY(), created.getZ());
+            if (!check(helper, livingDivers(level).contains(created),
+                    "The 119-block radius test unloaded its diver", created)
+                    || !check(helper, BrassDiverDirectorSpawner.hasLivingDiverWithin(
                             level, player, BrassDiverDirectorSpawner.UNIQUE_RADIUS),
-                    "A living diver at 119 blocks was not detected [alive=" + created.isAlive()
-                            + ", loaded=" + livingDivers(level).contains(created)
-                            + ", targetKept=" + (created.getTarget() == player)
-                            + ", idleTicks=" + created.getNoTargetTicks()
-                            + ", distance=" + Math.sqrt(created.distanceToSqr(player))
-                            + ", aabb=" + created.getBoundingBox().intersects(
-                                    player.getBoundingBox().inflate(BrassDiverDirectorSpawner.UNIQUE_RADIUS)) + "]",
-                    created)) {
+                    "A living diver at 119 blocks was not detected", created)) {
                 return;
             }
-            created.setPos(player.getX() + 121.0D, player.getY(), player.getZ());
-            if (!check(helper, !BrassDiverDirectorSpawner.hasLivingDiverWithin(
+            player.setPos(created.getX() - 121.0D, created.getY(), created.getZ());
+            if (!check(helper, livingDivers(level).contains(created),
+                    "The server-wide uniqueness test unloaded its diver", created)
+                    || !check(helper, !BrassDiverDirectorSpawner.hasLivingDiverWithin(
                             level, player, BrassDiverDirectorSpawner.UNIQUE_RADIUS),
                     "The 120-block radius check included a diver at 121 blocks", created)
                     || !check(helper, BrassDiverDirectorSpawner.hasLivingDiver(level),
