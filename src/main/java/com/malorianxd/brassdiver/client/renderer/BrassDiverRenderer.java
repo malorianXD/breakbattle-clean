@@ -25,8 +25,8 @@ public class BrassDiverRenderer extends MobRenderer<BrassDiverEntity, BrassDiver
                                BrassDiverEntity entity, float limbSwing, float limbSwingAmount,
                                float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
                 ChainRenderer.render(entity, partialTick, poseStack, bufferSource,
-                        BrassDiverRenderer.this.getModel(),
-                        BrassDiverRenderer.this.entityRenderDispatcher.camera.getPosition(), packedLight);
+                        BrassDiverRenderer.this.getModel(), entity.getPosition(partialTick),
+                        BrassDiverRenderer.this.getRenderOffset(entity, partialTick), packedLight);
             }
         });
     }

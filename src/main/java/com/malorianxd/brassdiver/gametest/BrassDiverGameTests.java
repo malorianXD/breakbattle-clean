@@ -352,6 +352,80 @@ public final class BrassDiverGameTests {
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void attackRecoveryPreservesTickAndPartialWeight(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        BrassDiverEntity.AttackType harpoon = BrassDiverEntity.AttackType.HARPOON;
+        int duration = harpoon.getDuration();
+        try {
+            invoke(diver, "beginAttack", new Class<?>[]{BrassDiverEntity.AttackType.class}, harpoon);
+            invoke(diver, "setAttackTick", new Class<?>[]{int.class}, duration - 3);
+            diver.tickCount = 100;
+            float expectedPartialProgress = (duration - 2.5F) / duration;
+            if (!check(helper, Math.abs(diver.getAttackProgress(100.5F) - expectedPartialProgress) < 1.0E-5F,
+                            "Attack progress did not include partialTick", diver)
+                    || !check(helper, Math.abs(diver.getAttackWeight(100.0F) - 0.5F) < 1.0E-5F
+                            && Math.abs(diver.getAttackWeight(100.5F) - (2.5F / 6.0F)) < 1.0E-5F,
+                            "The last six attack ticks did not fade with partialTick", diver)) {
+                return;
+            }
+
+            invoke(diver, "setAttackTick", new Class<?>[]{int.class}, 10);
+            invoke(diver, "cancelAttack");
+            if (!check(helper, diver.getAttackType() == harpoon && diver.getAttackTick() == 10
+                            && diver.getAttackRecoveryTick() == 0,
+                    "Cancellation reset the attack before recovery completed", diver)
+                    || !check(helper, Math.abs(diver.getAttackProgress(100.5F) - (10.0F / duration)) < 1.0E-5F,
+                            "Recovery did not freeze the interrupted attack progress", diver)
+                    || !check(helper, Math.abs(diver.getAttackWeight(100.5F) - (5.5F / 6.0F)) < 1.0E-5F,
+                            "Recovery weight did not interpolate with partialTick", diver)) {
+                return;
+            }
+
+            for (int i = 0; i < 5; i++) {
+                invoke(diver, "tickAttackRecovery");
+            }
+            if (!check(helper, diver.getAttackType() == harpoon && diver.getAttackTick() == 10
+                            && diver.getAttackRecoveryTick() == 5,
+                    "Attack state was cleared before the six-tick recovery elapsed", diver)
+                    || !check(helper, Math.abs(diver.getAttackWeight(100.5F) - (0.5F / 6.0F)) < 1.0E-5F,
+                            "Recovery weight did not approach zero smoothly", diver)) {
+                return;
+            }
+            invoke(diver, "tickAttackRecovery");
+            if (!check(helper, diver.getAttackType() == BrassDiverEntity.AttackType.NONE
+                            && diver.getAttackTick() == 0 && diver.getAttackRecoveryTick() == -1
+                            && diver.getAttackWeight(100.5F) == 0.0F,
+                    "Attack state did not clear after recovery", diver)) {
+                return;
+            }
+
+            BrassDiverEntity.AttackType crush = BrassDiverEntity.AttackType.CRUSH;
+            invoke(diver, "beginAttack", new Class<?>[]{BrassDiverEntity.AttackType.class}, crush);
+            invoke(diver, "setAttackTick", new Class<?>[]{int.class}, crush.getDuration());
+            invoke(diver, "finishAttack", new Class<?>[]{BrassDiverEntity.AttackType.class}, crush);
+            if (!check(helper, diver.getAttackType() == crush
+                            && diver.getAttackTick() == crush.getDuration()
+                            && diver.getAttackRecoveryTick() == 0
+                            && diver.getAttackWeight(100.5F) == 0.0F,
+                    "Normal completion skipped its synchronized recovery state", diver)) {
+                return;
+            }
+            for (int i = 0; i < BrassDiverEntity.ATTACK_RECOVERY_TICKS; i++) {
+                invoke(diver, "tickAttackRecovery");
+            }
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise attack recovery: " + exception, diver);
+            return;
+        }
+        if (!check(helper, diver.getAttackType() == BrassDiverEntity.AttackType.NONE
+                        && diver.getAttackTick() == 0 && diver.getAttackRecoveryTick() == -1,
+                "Normal attack recovery did not finish cleanly", diver)) {
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
     public static void walkCycleUsesDistance(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
         try {

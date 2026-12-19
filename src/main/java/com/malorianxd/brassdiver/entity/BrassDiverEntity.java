@@ -67,6 +67,8 @@ public class BrassDiverEntity extends Monster {
     public static final int CHAIN_DURATION_TICKS = 60;
     public static final double CHAIN_BREAK_DISTANCE = 22.0D;
     public static final double CHAIN_RELEASE_DISTANCE = 2.8D;
+    public static final int ATTACK_RECOVERY_TICKS = 6;
+    private static final int NO_ATTACK_RECOVERY = -1;
     private static final int CHAIN_LOS_GRACE_TICKS = 10;
     private static final double CHAIN_FIRST_LIFT = 0.10D;
     private static final int NO_CHAIN_ID = -1;
@@ -77,6 +79,8 @@ public class BrassDiverEntity extends Monster {
     private static final EntityDataAccessor<Integer> DATA_ATTACK_ID =
             SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_ATTACK_TICK =
+            SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_ATTACK_RECOVERY_TICK =
             SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_CHAIN_TARGET_ID =
             SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
@@ -124,6 +128,7 @@ public class BrassDiverEntity extends Monster {
         super.defineSynchedData();
         this.entityData.define(DATA_ATTACK_ID, AttackType.NONE.id);
         this.entityData.define(DATA_ATTACK_TICK, 0);
+        this.entityData.define(DATA_ATTACK_RECOVERY_TICK, NO_ATTACK_RECOVERY);
         this.entityData.define(DATA_CHAIN_TARGET_ID, NO_CHAIN_ID);
         this.entityData.define(DATA_CHAIN_PROJECTILE_ID, NO_CHAIN_ID);
     }
@@ -157,6 +162,7 @@ public class BrassDiverEntity extends Monster {
     public void aiStep() {
         if (!this.level.isClientSide) {
             this.tickChain();
+            this.tickAttackRecovery();
         }
         super.aiStep();
         if (!this.level.isClientSide) {
@@ -537,6 +543,10 @@ public class BrassDiverEntity extends Monster {
         return this.entityData.get(DATA_ATTACK_TICK);
     }
 
+    public int getAttackRecoveryTick() {
+        return this.entityData.get(DATA_ATTACK_RECOVERY_TICK);
+    }
+
     private void setAttackTick(int tick) {
         this.entityData.set(DATA_ATTACK_TICK, tick);
     }
@@ -547,13 +557,42 @@ public class BrassDiverEntity extends Monster {
         if (attack == AttackType.NONE) {
             return 0.0F;
         }
-        float partialTick = Mth.clamp(ageInTicks - this.tickCount, 0.0F, 1.0F);
+        // Recovery holds the interrupted pose instead of rewinding its tick.
+        float partialTick = this.getAttackRecoveryTick() >= 0
+                ? 0.0F : Mth.clamp(ageInTicks - this.tickCount, 0.0F, 1.0F);
         return Mth.clamp((this.getAttackTick() + partialTick) / attack.duration, 0.0F, 1.0F);
     }
 
+    /** Blends the attack pose back to the current idle/walk pose over six ticks. */
+    public float getAttackWeight(float ageInTicks) {
+        AttackType attack = this.getAttackType();
+        if (attack == AttackType.NONE) {
+            return 0.0F;
+        }
+        float partialTick = Mth.clamp(ageInTicks - this.tickCount, 0.0F, 1.0F);
+        int recoveryTick = this.getAttackRecoveryTick();
+        if (recoveryTick >= 0) {
+            float initialWeight = Mth.clamp(
+                    (attack.duration - this.getAttackTick()) / (float) ATTACK_RECOVERY_TICKS,
+                    0.0F, 1.0F
+            );
+            float remaining = 1.0F - Mth.clamp(
+                    (recoveryTick + partialTick) / (float) ATTACK_RECOVERY_TICKS,
+                    0.0F, 1.0F
+            );
+            return initialWeight * remaining;
+        }
+        float attackTick = this.getAttackTick() + partialTick;
+        return Mth.clamp(
+                (attack.duration - attackTick) / (float) ATTACK_RECOVERY_TICKS,
+                0.0F, 1.0F
+        );
+    }
+
     private void beginAttack(AttackType attack) {
-        this.entityData.set(DATA_ATTACK_ID, attack.id);
+        this.entityData.set(DATA_ATTACK_RECOVERY_TICK, NO_ATTACK_RECOVERY);
         this.entityData.set(DATA_ATTACK_TICK, 0);
+        this.entityData.set(DATA_ATTACK_ID, attack.id);
         this.level.broadcastEntityEvent(this, (byte) attack.eventId);
         if (attack != AttackType.HARPOON) {
             this.playSound(ModSounds.VALVE.get(), 0.8F,
@@ -576,13 +615,36 @@ public class BrassDiverEntity extends Monster {
             default:
                 break;
         }
-        this.entityData.set(DATA_ATTACK_TICK, 0);
-        this.entityData.set(DATA_ATTACK_ID, AttackType.NONE.id);
+        this.beginAttackRecovery();
     }
 
     private void cancelAttack() {
-        this.entityData.set(DATA_ATTACK_TICK, 0);
+        this.globalCooldown = Math.max(this.globalCooldown, ATTACK_RECOVERY_TICKS);
+        this.beginAttackRecovery();
+    }
+
+    private void beginAttackRecovery() {
+        if (this.getAttackType() != AttackType.NONE && this.getAttackRecoveryTick() < 0) {
+            this.entityData.set(DATA_ATTACK_RECOVERY_TICK, 0);
+        }
+    }
+
+    private void tickAttackRecovery() {
+        int recoveryTick = this.getAttackRecoveryTick();
+        if (recoveryTick < 0) {
+            return;
+        }
+        if (recoveryTick + 1 >= ATTACK_RECOVERY_TICKS) {
+            this.clearAttackState();
+        } else {
+            this.entityData.set(DATA_ATTACK_RECOVERY_TICK, recoveryTick + 1);
+        }
+    }
+
+    private void clearAttackState() {
         this.entityData.set(DATA_ATTACK_ID, AttackType.NONE.id);
+        this.entityData.set(DATA_ATTACK_TICK, 0);
+        this.entityData.set(DATA_ATTACK_RECOVERY_TICK, NO_ATTACK_RECOVERY);
     }
 
     private void performAttack(AttackType attack, LivingEntity target) {
@@ -835,6 +897,10 @@ public class BrassDiverEntity extends Monster {
             this.eventId = eventId;
         }
 
+        public int getDuration() {
+            return this.duration;
+        }
+
         public static AttackType byId(int id) {
             for (AttackType type : values()) {
                 if (type.id == id) {
@@ -909,7 +975,8 @@ public class BrassDiverEntity extends Monster {
 
         @Override
         public void tick() {
-            if (this.diver.chainCrushPending && !this.diver.isChaining()) {
+            if (this.diver.chainCrushPending && !this.diver.isChaining()
+                    && this.diver.getAttackType() == AttackType.NONE) {
                 LivingEntity pendingTarget = this.diver.getTarget();
                 if (pendingTarget != null && pendingTarget.isAlive()) {
                     this.diver.chainCrushPending = false;
@@ -954,6 +1021,12 @@ public class BrassDiverEntity extends Monster {
                     this.hitDone = false;
                     this.diver.finishAttack(finished);
                 }
+                return;
+            }
+
+            // The synced attack ID remains active during its recovery tail.
+            // Do not start another attack or replace that fading pose early.
+            if (this.diver.getAttackType() != AttackType.NONE) {
                 return;
             }
 

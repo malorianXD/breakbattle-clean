@@ -12,7 +12,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
-/** Renders the flying head as oriented 3D geometry, never as a camera sprite. */
+/** Renders the flying head as oriented, world-anchored 3D geometry. */
 public class HarpoonRenderer extends EntityRenderer<HarpoonEntity> {
     private static final ResourceLocation TEXTURE = new ResourceLocation(
             BrassDiverMod.MOD_ID, "textures/entity/chain_hook.png"
@@ -28,7 +28,7 @@ public class HarpoonRenderer extends EntityRenderer<HarpoonEntity> {
                        MultiBufferSource bufferSource, int packedLight) {
         Vec3 direction = entity.getDeltaMovement();
         if (direction.lengthSqr() < 1.0E-8D) {
-            direction = entity.getViewVector(partialTick);
+            direction = new Vec3(0.0D, 0.0D, 1.0D);
         }
         poseStack.pushPose();
         ChainRenderer.renderHook(poseStack, bufferSource, Vec3.ZERO, direction, false, packedLight);
@@ -43,11 +43,11 @@ public class HarpoonRenderer extends EntityRenderer<HarpoonEntity> {
     static Vec3 getEndpointPosition(Entity endpoint, float partialTick, boolean attached) {
         if (attached && endpoint instanceof LivingEntity) {
             LivingEntity target = (LivingEntity) endpoint;
-            double x = Mth.lerp(partialTick, target.xo, target.getX());
-            double y = Mth.lerp(partialTick, target.yo, target.getY())
+            double targetX = Mth.lerp(partialTick, target.xo, target.getX());
+            double targetY = Mth.lerp(partialTick, target.yo, target.getY())
                     + target.getBbHeight() * 0.65D;
-            double z = Mth.lerp(partialTick, target.zo, target.getZ());
-            return new Vec3(x, y, z);
+            double targetZ = Mth.lerp(partialTick, target.zo, target.getZ());
+            return new Vec3(targetX, targetY, targetZ);
         }
         return endpoint.getPosition(partialTick);
     }

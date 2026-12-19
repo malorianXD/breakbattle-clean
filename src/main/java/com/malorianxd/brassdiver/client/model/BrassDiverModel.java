@@ -283,7 +283,10 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         float phase = entity.getWalkPhase(partialTick);
         float stride = Mth.cos(phase);
         float idle = Mth.sin(ageInTicks * 0.075F);
+        // ageInTicks is tickCount + partialTick, so both values remain smooth
+        // between server ticks. Recovery freezes progress but not its weight.
         float attackProgress = entity.getAttackProgress(ageInTicks);
+        float attackWeight = entity.getAttackWeight(ageInTicks);
         BrassDiverEntity.AttackType attack = entity.getAttackType();
 
         this.body.xRot = REST_BODY_LEAN;
@@ -321,12 +324,16 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         this.leftElbow.xRot = -0.3F + Math.max(0.0F, stride) * 0.10F * walk;
         this.rightElbow.xRot = -0.3F + Math.max(0.0F, -stride) * 0.10F * walk;
 
-        if (attack == BrassDiverEntity.AttackType.CRUSH) {
-            animateCrush(attackProgress, ageInTicks);
-        } else if (attack == BrassDiverEntity.AttackType.HARPOON) {
-            animateHarpoon(attackProgress);
-        } else if (attack == BrassDiverEntity.AttackType.PRESSURE_BURST) {
-            animatePressureBurst(attackProgress, ageInTicks);
+        if (attack != BrassDiverEntity.AttackType.NONE && attackWeight > 0.0F) {
+            AttackPose idlePose = new AttackPose(this);
+            if (attack == BrassDiverEntity.AttackType.CRUSH) {
+                animateCrush(attackProgress, ageInTicks);
+            } else if (attack == BrassDiverEntity.AttackType.HARPOON) {
+                animateHarpoon(attackProgress);
+            } else if (attack == BrassDiverEntity.AttackType.PRESSURE_BURST) {
+                animatePressureBurst(attackProgress, ageInTicks);
+            }
+            blendAttackPose(idlePose, attackWeight);
         }
     }
 
@@ -394,6 +401,62 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         this.valve.yRot = ageInTicks * (0.08F + vent * 1.8F);
         this.valve.xRot = -0.38F * vent;
         this.valve.zRot = Mth.sin(ageInTicks * 1.3F) * 0.12F * vent;
+    }
+
+    /** Mixes only attack-driven channels back to the current idle/walk pose. */
+    private void blendAttackPose(AttackPose base, float weight) {
+        float amount = Mth.clamp(weight, 0.0F, 1.0F);
+        this.root.y = Mth.lerp(amount, base.rootY, this.root.y);
+        this.body.xRot = Mth.lerp(amount, base.bodyXRot, this.body.xRot);
+        this.body.zRot = Mth.lerp(amount, base.bodyZRot, this.body.zRot);
+        this.helmet.xRot = Mth.lerp(amount, base.helmetXRot, this.helmet.xRot);
+        this.helmet.zRot = Mth.lerp(amount, base.helmetZRot, this.helmet.zRot);
+        this.valve.xRot = Mth.lerp(amount, base.valveXRot, this.valve.xRot);
+        this.valve.yRot = Mth.lerp(amount, base.valveYRot, this.valve.yRot);
+        this.valve.zRot = Mth.lerp(amount, base.valveZRot, this.valve.zRot);
+        this.leftArm.xRot = Mth.lerp(amount, base.leftArmXRot, this.leftArm.xRot);
+        this.leftArm.zRot = Mth.lerp(amount, base.leftArmZRot, this.leftArm.zRot);
+        this.rightArm.xRot = Mth.lerp(amount, base.rightArmXRot, this.rightArm.xRot);
+        this.rightArm.zRot = Mth.lerp(amount, base.rightArmZRot, this.rightArm.zRot);
+        this.leftElbow.xRot = Mth.lerp(amount, base.leftElbowXRot, this.leftElbow.xRot);
+        this.rightElbow.xRot = Mth.lerp(amount, base.rightElbowXRot, this.rightElbow.xRot);
+        this.harpoon.xRot = Mth.lerp(amount, base.harpoonXRot, this.harpoon.xRot);
+    }
+
+    private static final class AttackPose {
+        private final float rootY;
+        private final float bodyXRot;
+        private final float bodyZRot;
+        private final float helmetXRot;
+        private final float helmetZRot;
+        private final float valveXRot;
+        private final float valveYRot;
+        private final float valveZRot;
+        private final float leftArmXRot;
+        private final float leftArmZRot;
+        private final float rightArmXRot;
+        private final float rightArmZRot;
+        private final float leftElbowXRot;
+        private final float rightElbowXRot;
+        private final float harpoonXRot;
+
+        private AttackPose(BrassDiverModel model) {
+            this.rootY = model.root.y;
+            this.bodyXRot = model.body.xRot;
+            this.bodyZRot = model.body.zRot;
+            this.helmetXRot = model.helmet.xRot;
+            this.helmetZRot = model.helmet.zRot;
+            this.valveXRot = model.valve.xRot;
+            this.valveYRot = model.valve.yRot;
+            this.valveZRot = model.valve.zRot;
+            this.leftArmXRot = model.leftArm.xRot;
+            this.leftArmZRot = model.leftArm.zRot;
+            this.rightArmXRot = model.rightArm.xRot;
+            this.rightArmZRot = model.rightArm.zRot;
+            this.leftElbowXRot = model.leftElbow.xRot;
+            this.rightElbowXRot = model.rightElbow.xRot;
+            this.harpoonXRot = model.harpoon.xRot;
+        }
     }
 
     private void resetPose() {

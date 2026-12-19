@@ -17,7 +17,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
-/** Volume-metal chain links and an oriented 3D hook, with no camera billboards. */
+/** Volume-metal chain links and an oriented 3D hook anchored to world entities. */
 final class ChainRenderer {
     private static final ResourceLocation LINK_TEXTURE = new ResourceLocation(
             BrassDiverMod.MOD_ID, "textures/entity/chain_link.png"
@@ -33,6 +33,7 @@ final class ChainRenderer {
     private static final double LINK_DEPTH = 0.050D;
     private static final int LINK_SEGMENTS = 8;
     private static final int MAX_LINKS = 96;
+    private static final double EMBEDDED_HOOK_TIP_LENGTH = 0.26D;
 
     private static final Vec3 STEEL = new Vec3(0.42D, 0.48D, 0.50D);
     private static final Vec3 DARK_STEEL = new Vec3(0.30D, 0.35D, 0.37D);
@@ -46,11 +47,11 @@ final class ChainRenderer {
      * Called from a RenderLayer, while the pose stack still contains the
      * LivingEntityRenderer model transform. The endpoint is transformed back
      * into that same model-parent space, so the chain follows the animated
-     * right_elbow/harpoon spool instead of a camera-facing approximation.
+     * right_elbow/harpoon spool instead of a view-dependent approximation.
      */
     static void render(BrassDiverEntity diver, float partialTick, PoseStack poseStack,
                        MultiBufferSource bufferSource, BrassDiverModel model,
-                       Vec3 cameraPosition, int packedLight) {
+                       Vec3 diverPosition, Vec3 renderOffset, int packedLight) {
         Entity endpoint = diver.getChainEndpoint();
         if (endpoint == null || endpoint == diver) {
             return;
@@ -59,22 +60,26 @@ final class ChainRenderer {
         Vec3 start = model.getHarpoonAnchor();
         boolean attachedToLivingTarget = diver.isChaining() && endpoint instanceof LivingEntity;
         // Once connected, both the last link and the embedded hook terminate at
-        // the interpolated world-space attachment point on the actual target.
-        // The camera is used only below to convert that fixed world point into
-        // this layer's pose space; it never chooses or moves the endpoint.
+        // the interpolated world-space chest point on the actual target.
         Vec3 endWorld = HarpoonRenderer.getEndpointPosition(
                 endpoint, partialTick, attachedToLivingTarget
         );
 
-        Matrix4f inverse = poseStack.last().pose().copy();
-        if (!inverse.invert()) {
+        // The dispatcher translation cancels algebraically when the endpoint is
+        // made relative to the diver. Only the inverse linear part of the pose
+        // is needed, so no external viewpoint or look vector participates.
+        Vec3 endRelative = endWorld.subtract(diverPosition).subtract(renderOffset);
+        Matrix4f inverseLinear = poseStack.last().pose().copy();
+        if (!inverseLinear.invert()) {
             return;
         }
-        Vec3 endCamera = endWorld.subtract(cameraPosition);
+        inverseLinear.m03 = 0.0F;
+        inverseLinear.m13 = 0.0F;
+        inverseLinear.m23 = 0.0F;
         Vector4f endVector = new Vector4f(
-                (float) endCamera.x, (float) endCamera.y, (float) endCamera.z, 1.0F
+                (float) endRelative.x, (float) endRelative.y, (float) endRelative.z, 1.0F
         );
-        endVector.transform(inverse);
+        endVector.transform(inverseLinear);
         endVector.perspectiveDivide();
         Vec3 end = new Vec3(endVector.x(), endVector.y(), endVector.z());
         if (!Double.isFinite(end.x) || !Double.isFinite(end.y) || !Double.isFinite(end.z)) {
@@ -88,15 +93,15 @@ final class ChainRenderer {
         }
         Vec3 direction = delta.scale(1.0D / distance);
 
-        // The target's own depth hides the inserted portion. Keeping the end at
-        // the attachment point makes the shaft enter the target and the point
-        // stay embedded instead of extending through to the far side.
+        // The target's own depth hides the inserted portion. The final link
+        // reaches the chest point without extending through to the far side.
         drawLinks(poseStack, bufferSource, start, end, packedLight);
 
         // The flying projectile owns its tip in HarpoonRenderer. Once attached,
-        // the projectile is gone, so the chain draws the embedded tip itself.
+        // place the hook body one tip-length back so its point is exactly `end`.
         if (diver.isChaining()) {
-            renderHook(poseStack, bufferSource, end, direction, true, packedLight);
+            Vec3 hookBase = end.subtract(direction.scale(EMBEDDED_HOOK_TIP_LENGTH));
+            renderHook(poseStack, bufferSource, hookBase, direction, true, packedLight);
         }
     }
 
@@ -160,7 +165,7 @@ final class ChainRenderer {
         drawBox(consumer, pose, position.add(forward.scale(-0.18D)),
                 forward, side, up, 0.065D, 0.14D, 0.14D, BRASS, packedLight);
 
-        double pointLength = embedded ? 0.26D : 0.46D;
+        double pointLength = embedded ? EMBEDDED_HOOK_TIP_LENGTH : 0.46D;
         Vec3 base = position.add(forward.scale(embedded ? 0.0D : 0.06D));
         Vec3 point = position.add(forward.scale(pointLength));
         drawPyramid(consumer, pose, base, point, side, up,
