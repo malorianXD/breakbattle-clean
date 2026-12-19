@@ -12,6 +12,21 @@ public final class ModItems {
     public static final DeferredRegister<Item> ITEMS =
             DeferredRegister.create(ForgeRegistries.ITEMS, BrassDiverMod.MOD_ID);
 
+    public static final RegistryObject<Item> BROKEN_SPEAR_SPAWN_EGG = ITEMS.register(
+            "broken_spear_spawn_egg",
+            () -> new ForgeSpawnEggItem(
+                    ModEntities.BROKEN_SPEAR,
+                    0x2A3B32,
+                    0xC81D1D,
+                    new Item.Properties().tab(BrassDiverMod.CREATIVE_TAB)
+            )
+    );
+
+    public static final RegistryObject<Item> BROKEN_SPOOL = ITEMS.register(
+            "broken_spool",
+            () -> new Item(new Item.Properties().tab(BrassDiverMod.CREATIVE_TAB))
+    );
+
     public static final RegistryObject<Item> BRASS_DIVER_SPAWN_EGG = ITEMS.register(
             "brass_diver_spawn_egg",
             () -> new ForgeSpawnEggItem(

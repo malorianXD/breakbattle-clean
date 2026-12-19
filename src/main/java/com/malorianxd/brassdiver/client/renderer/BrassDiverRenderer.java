@@ -10,13 +10,13 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
 import net.minecraft.resources.ResourceLocation;
 
-public class BrassDiverRenderer extends MobRenderer<BrassDiverEntity, BrassDiverModel> {
+public class BrassDiverRenderer extends MobRenderer<BrassDiverEntity, BrassDiverModel<BrassDiverEntity>> {
     private static final ResourceLocation TEXTURE = new ResourceLocation(
             BrassDiverMod.MOD_ID, "textures/entity/brass_diver.png"
     );
 
     public BrassDiverRenderer(EntityRendererProvider.Context context) {
-        super(context, new BrassDiverModel(context.bakeLayer(BrassDiverModel.LAYER_LOCATION)), 1.05F);
+        super(context, new BrassDiverModel<>(context.bakeLayer(BrassDiverModel.LAYER_LOCATION)), 1.05F);
         this.addLayer(new BrassDiverEyesLayer(this));
     }
 
@@ -37,7 +37,7 @@ public class BrassDiverRenderer extends MobRenderer<BrassDiverEntity, BrassDiver
             // Cutout rendering does not alpha-blend the dark glass. Opaque
             // atlas texels stay opaque in this pass; only glass alpha blends.
             // Invisible/translucent bodies and outlines retain vanilla logic.
-            return RenderType.entityTranslucent(TEXTURE);
+            return RenderType.entityTranslucent(this.getTextureLocation(entity));
         }
         return super.getRenderType(entity, bodyVisible, translucentBody, glowing);
     }

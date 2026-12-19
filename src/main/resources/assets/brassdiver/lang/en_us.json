@@ -1,7 +1,11 @@
 {
   "entity.brassdiver.brass_diver": "Michael's Spear",
   "entity.brassdiver.harpoon": "Chain Hook",
+  "entity.brassdiver.broken_spear": "Broken Spear",
   "item.brassdiver.brass_diver_spawn_egg": "Michael's Spear Spawn Egg",
+  "item.brassdiver.broken_spear_spawn_egg": "Broken Spear Spawn Egg",
+  "item.brassdiver.broken_spool": "Overloaded Spool",
+  "itemGroup.brassdiver": "Brass Diver",
   "subtitles.brassdiver.brass_diver.ambient": "A pressure drone groans beneath the water",
   "subtitles.brassdiver.brass_diver.hurt": "The diver's helmet gives a muffled groan",
   "subtitles.brassdiver.brass_diver.death": "The diver's pressure slowly fails",

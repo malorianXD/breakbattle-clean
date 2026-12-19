@@ -2,6 +2,7 @@ package com.malorianxd.brassdiver.registry;
 
 import com.malorianxd.brassdiver.BrassDiverMod;
 import com.malorianxd.brassdiver.entity.BrassDiverEntity;
+import com.malorianxd.brassdiver.entity.CorruptedBrassDiverEntity;
 import com.malorianxd.brassdiver.entity.HarpoonEntity;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
@@ -24,6 +25,14 @@ public final class ModEntities {
                     .clientTrackingRange(10)
                     .updateInterval(1)
                     .build(new ResourceLocation(BrassDiverMod.MOD_ID, "brass_diver").toString()));
+
+    public static final RegistryObject<EntityType<CorruptedBrassDiverEntity>> BROKEN_SPEAR =
+            ENTITIES.register("broken_spear", () -> EntityType.Builder
+                    .of(CorruptedBrassDiverEntity::new, MobCategory.MONSTER)
+                    .sized(BRASS_DIVER_WIDTH, BRASS_DIVER_HEIGHT)
+                    .clientTrackingRange(10)
+                    .updateInterval(1)
+                    .build(new ResourceLocation(BrassDiverMod.MOD_ID, "broken_spear").toString()));
 
     public static final RegistryObject<EntityType<HarpoonEntity>> HARPOON =
             ENTITIES.register("harpoon", () -> EntityType.Builder

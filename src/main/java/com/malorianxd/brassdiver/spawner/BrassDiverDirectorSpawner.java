@@ -2,6 +2,7 @@ package com.malorianxd.brassdiver.spawner;
 
 import com.malorianxd.brassdiver.BrassDiverMod;
 import com.malorianxd.brassdiver.entity.BrassDiverEntity;
+import com.malorianxd.brassdiver.entity.CorruptedBrassDiverEntity;
 import com.malorianxd.brassdiver.registry.ModEntities;
 import com.malorianxd.brassdiver.registry.ModSounds;
 import net.minecraft.core.BlockPos;
@@ -43,6 +44,7 @@ public final class BrassDiverDirectorSpawner {
     public static final double MAX_SPAWN_DISTANCE = 45.0D;
     public static final int REQUIRED_CLEARANCE_BLOCKS = 4;
     public static final double VIEW_DOT_LIMIT = 0.2D;
+    public static final float CORRUPTED_VARIANT_CHANCE = 0.15F;
 
     private static final int SPAWN_ATTEMPTS = 32;
     private static final float CLEAR_DAY_CHANCE = 0.15F;
@@ -115,7 +117,10 @@ public final class BrassDiverDirectorSpawner {
             return false;
         }
 
-        BrassDiverEntity diver = new BrassDiverEntity(ModEntities.BRASS_DIVER.get(), level);
+        // Roll only after every weather, distance, view and clearance check has
+        // succeeded.  The upper tail keeps a deterministic zero roll compatible
+        // with the original forced-spawn GameTests while retaining exactly 15%.
+        BrassDiverEntity diver = createDiver(level, random);
         diver.setPos(spawnPos.getX() + 0.5D, spawnPos.getY(), spawnPos.getZ() + 0.5D);
         diver.setYRot(level.random.nextFloat() * 360.0F);
         diver.finalizeSpawn(level, level.getCurrentDifficultyAt(spawnPos),
@@ -129,6 +134,19 @@ public final class BrassDiverDirectorSpawner {
         diver.getNavigation().moveTo(player, 1.0D);
         playHuntSound(level, player, spawnPos);
         return true;
+    }
+
+    /** Creates the selected variant; no roll is made for failed spawn attempts. */
+    public static BrassDiverEntity createDiver(ServerLevel level, RandomSource random) {
+        if (isCorruptedVariantRoll(random.nextFloat())) {
+            return new CorruptedBrassDiverEntity(ModEntities.BROKEN_SPEAR.get(), level);
+        }
+        return new BrassDiverEntity(ModEntities.BRASS_DIVER.get(), level);
+    }
+
+    /** The upper 15% of nextFloat()'s [0,1) range is the corrupted variant. */
+    public static boolean isCorruptedVariantRoll(float roll) {
+        return roll >= 1.0F - CORRUPTED_VARIANT_CHANCE;
     }
 
     /** Checks every loaded level so a second director hunt is not started elsewhere. */

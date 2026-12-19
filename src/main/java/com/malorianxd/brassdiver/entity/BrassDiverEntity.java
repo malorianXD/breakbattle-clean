@@ -87,11 +87,11 @@ public class BrassDiverEntity extends Monster {
     private static final EntityDataAccessor<Integer> DATA_CHAIN_PROJECTILE_ID =
             SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
 
-    private int globalCooldown;
-    private int crushCooldown;
-    private int harpoonCooldown = 35;
-    private int burstCooldown = 90;
-    private int chainTicks;
+    protected int globalCooldown;
+    protected int crushCooldown;
+    protected int harpoonCooldown = 35;
+    protected int burstCooldown = 90;
+    protected int chainTicks;
     private int chainBlockedTicks;
     private boolean chainCrushPending;
     private Vec3 heardNoise;
@@ -327,7 +327,16 @@ public class BrassDiverEntity extends Monster {
         this.level.playSound(null, target.blockPosition(), ModSounds.HARPOON_HIT.get(),
                 SoundSource.HOSTILE, 0.9F, 0.72F);
         this.playSound(ModSounds.CHAIN_STRAIN.get(), 1.15F, 0.72F);
+        this.onChainAttached(target);
         return true;
+    }
+
+    /** Called once after a real projectile collision has established the tether. */
+    protected void onChainAttached(LivingEntity target) {
+    }
+
+    /** Called when an established tether is released; ordinary divers have no extra effect. */
+    protected void onChainReleased(@Nullable LivingEntity target, boolean playSnap) {
     }
 
     private void tickChain() {
@@ -370,6 +379,14 @@ public class BrassDiverEntity extends Monster {
             return;
         }
 
+        this.applyChainPull(target, offset);
+    }
+
+    /**
+     * Applies the ordinary smooth pull. Variants can replace only this impulse
+     * while retaining collision, range, line-of-sight and release handling.
+     */
+    protected void applyChainPull(LivingEntity target, Vec3 offset) {
         double distance = offset.length();
         Vec3 direction = offset.scale(1.0D / distance);
         double speed = Mth.clamp(distance * 0.05D, 0.18D, 0.42D);
@@ -386,6 +403,10 @@ public class BrassDiverEntity extends Monster {
                 Mth.lerp(response, current.y, desired.y) + firstLift,
                 Mth.lerp(response, current.z, desired.z)
         );
+        this.syncChainImpulse(target);
+    }
+
+    protected final void syncChainImpulse(LivingEntity target) {
         target.hurtMarked = true;
         target.hasImpulse = true;
         target.fallDistance = 0.0F;
@@ -405,7 +426,8 @@ public class BrassDiverEntity extends Monster {
         }
     }
 
-    private void releaseChain(boolean playSnap) {
+    protected void releaseChain(boolean playSnap) {
+        LivingEntity target = this.getChainTarget();
         this.entityData.set(DATA_CHAIN_TARGET_ID, NO_CHAIN_ID);
         this.entityData.set(DATA_CHAIN_PROJECTILE_ID, NO_CHAIN_ID);
         this.chainTicks = 0;
@@ -414,6 +436,7 @@ public class BrassDiverEntity extends Monster {
         if (playSnap && !this.level.isClientSide) {
             this.playSound(ModSounds.HARPOON_HIT.get(), 0.55F, 0.5F);
         }
+        this.onChainReleased(target, playSnap);
     }
 
     @Override
@@ -547,7 +570,7 @@ public class BrassDiverEntity extends Monster {
         return this.entityData.get(DATA_ATTACK_RECOVERY_TICK);
     }
 
-    private void setAttackTick(int tick) {
+    protected void setAttackTick(int tick) {
         this.entityData.set(DATA_ATTACK_TICK, tick);
     }
 
@@ -589,18 +612,22 @@ public class BrassDiverEntity extends Monster {
         );
     }
 
-    private void beginAttack(AttackType attack) {
+    protected void beginAttack(AttackType attack) {
         this.entityData.set(DATA_ATTACK_RECOVERY_TICK, NO_ATTACK_RECOVERY);
         this.entityData.set(DATA_ATTACK_TICK, 0);
         this.entityData.set(DATA_ATTACK_ID, attack.id);
         this.level.broadcastEntityEvent(this, (byte) attack.eventId);
+        this.playAttackStartSound(attack);
+    }
+
+    protected void playAttackStartSound(AttackType attack) {
         if (attack != AttackType.HARPOON) {
             this.playSound(ModSounds.VALVE.get(), 0.8F,
                     attack == AttackType.PRESSURE_BURST ? 0.62F : 0.72F);
         }
     }
 
-    private void finishAttack(AttackType attack) {
+    protected void finishAttack(AttackType attack) {
         this.globalCooldown = 10;
         switch (attack) {
             case CRUSH:
@@ -610,6 +637,7 @@ public class BrassDiverEntity extends Monster {
                 this.harpoonCooldown = 64;
                 break;
             case PRESSURE_BURST:
+            case OVERPRESSURE_SLAM:
                 this.burstCooldown = 125;
                 break;
             default:
@@ -618,7 +646,7 @@ public class BrassDiverEntity extends Monster {
         this.beginAttackRecovery();
     }
 
-    private void cancelAttack() {
+    protected void cancelAttack() {
         this.globalCooldown = Math.max(this.globalCooldown, ATTACK_RECOVERY_TICKS);
         this.beginAttackRecovery();
     }
@@ -647,7 +675,7 @@ public class BrassDiverEntity extends Monster {
         this.entityData.set(DATA_ATTACK_RECOVERY_TICK, NO_ATTACK_RECOVERY);
     }
 
-    private void performAttack(AttackType attack, LivingEntity target) {
+    protected void performAttack(AttackType attack, LivingEntity target) {
         if (!this.level.isClientSide && target.isAlive()) {
             switch (attack) {
                 case CRUSH:
@@ -665,7 +693,7 @@ public class BrassDiverEntity extends Monster {
         }
     }
 
-    private boolean canHarm(LivingEntity entity) {
+    protected boolean canHarm(LivingEntity entity) {
         return entity != this && entity.isAlive() && !(entity instanceof BrassDiverEntity);
     }
 
@@ -770,7 +798,7 @@ public class BrassDiverEntity extends Monster {
         }
     }
 
-    private Vec3 horizontalViewVector() {
+    protected Vec3 horizontalViewVector() {
         Vec3 view = this.getViewVector(1.0F);
         Vec3 horizontal = new Vec3(view.x, 0.0D, view.z);
         return horizontal.lengthSqr() < 1.0E-5D ? new Vec3(0.0D, 0.0D, 1.0D) : horizontal.normalize();
@@ -879,11 +907,36 @@ public class BrassDiverEntity extends Monster {
         super.handleEntityEvent(eventId);
     }
 
+    /** Selects an attack without changing the ordinary diver's cooldown rules. */
+    protected AttackType chooseAttack(double distance) {
+        if (distance <= 3.7D) {
+            if (this.burstCooldown <= 0 && this.random.nextInt(4) == 0) {
+                return AttackType.PRESSURE_BURST;
+            }
+            if (this.crushCooldown <= 0) {
+                return AttackType.CRUSH;
+            }
+        }
+        if (distance <= 5.5D && this.burstCooldown <= 0 && this.random.nextInt(3) == 0) {
+            return AttackType.PRESSURE_BURST;
+        }
+        if (distance <= 17.0D && this.harpoonCooldown <= 0) {
+            return AttackType.HARPOON;
+        }
+        return AttackType.NONE;
+    }
+
+    /** Allows a variant attack to finish on its own impact/recovery timeline. */
+    protected boolean isAttackComplete(AttackType attack, int attackTick) {
+        return attackTick >= attack.duration;
+    }
+
     public enum AttackType {
         NONE(0, 0, 0, 0),
         CRUSH(1, 36, 18, 60),
         HARPOON(2, 44, 20, 61),
-        PRESSURE_BURST(3, 52, 26, 62);
+        PRESSURE_BURST(3, 52, 26, 62),
+        OVERPRESSURE_SLAM(4, 40, 12, 63);
 
         private final int id;
         private final int duration;
@@ -1014,7 +1067,7 @@ public class BrassDiverEntity extends Monster {
                     this.hitDone = true;
                     this.diver.performAttack(this.attack, target);
                 }
-                if (this.attackTick >= this.attack.duration) {
+                if (this.diver.isAttackComplete(this.attack, this.attackTick)) {
                     AttackType finished = this.attack;
                     this.attack = AttackType.NONE;
                     this.attackTick = 0;
@@ -1040,7 +1093,7 @@ public class BrassDiverEntity extends Monster {
             if (this.diver.globalCooldown > 0 || !this.diver.hasLineOfSight(target)) {
                 return;
             }
-            AttackType next = this.chooseAttack(distance);
+            AttackType next = this.diver.chooseAttack(distance);
             if (next != AttackType.NONE) {
                 this.attack = next;
                 this.attackTick = 0;
@@ -1050,22 +1103,5 @@ public class BrassDiverEntity extends Monster {
             }
         }
 
-        private AttackType chooseAttack(double distance) {
-            if (distance <= 3.7D) {
-                if (this.diver.burstCooldown <= 0 && this.diver.random.nextInt(4) == 0) {
-                    return AttackType.PRESSURE_BURST;
-                }
-                if (this.diver.crushCooldown <= 0) {
-                    return AttackType.CRUSH;
-                }
-            }
-            if (distance <= 5.5D && this.diver.burstCooldown <= 0 && this.diver.random.nextInt(3) == 0) {
-                return AttackType.PRESSURE_BURST;
-            }
-            if (distance <= 17.0D && this.diver.harpoonCooldown <= 0) {
-                return AttackType.HARPOON;
-            }
-            return AttackType.NONE;
-        }
     }
 }

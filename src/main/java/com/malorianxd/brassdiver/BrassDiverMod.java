@@ -3,6 +3,8 @@ package com.malorianxd.brassdiver;
 import com.malorianxd.brassdiver.registry.ModEntities;
 import com.malorianxd.brassdiver.registry.ModItems;
 import com.malorianxd.brassdiver.registry.ModSounds;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
@@ -10,6 +12,12 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 @Mod(BrassDiverMod.MOD_ID)
 public final class BrassDiverMod {
     public static final String MOD_ID = "brassdiver";
+    public static final CreativeModeTab CREATIVE_TAB = new CreativeModeTab(MOD_ID) {
+        @Override
+        public ItemStack makeIcon() {
+            return new ItemStack(ModItems.BROKEN_SPOOL.get());
+        }
+    };
 
     public BrassDiverMod() {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();

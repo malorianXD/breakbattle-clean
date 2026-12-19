@@ -1,7 +1,11 @@
 {
   "entity.brassdiver.brass_diver": "Копьё Михаила",
   "entity.brassdiver.harpoon": "Крюк с цепью",
+  "entity.brassdiver.broken_spear": "Сломанное Копьё",
   "item.brassdiver.brass_diver_spawn_egg": "Яйцо призыва Копья Михаила",
+  "item.brassdiver.broken_spear_spawn_egg": "Яйцо призыва Сломанного Копья",
+  "item.brassdiver.broken_spool": "Сорванная катушка",
+  "itemGroup.brassdiver": "Brass Diver",
   "subtitles.brassdiver.brass_diver.ambient": "Под водой глухо стонет давление",
   "subtitles.brassdiver.brass_diver.hurt": "Шлем водолаза глухо стонет",
   "subtitles.brassdiver.brass_diver.death": "Давление в костюме водолаза медленно падает",

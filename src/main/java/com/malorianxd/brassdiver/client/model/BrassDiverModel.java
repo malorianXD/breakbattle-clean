@@ -23,7 +23,7 @@ import net.minecraft.world.phys.Vec3;
  * the silhouette is 64 pixels tall (four blocks) including the top valve.
  * The front of the model is negative Z, as in vanilla entity models.
  */
-public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
+public class BrassDiverModel<T extends BrassDiverEntity> extends EntityModel<T> {
     public static final ModelLayerLocation LAYER_LOCATION = new ModelLayerLocation(
             new ResourceLocation(BrassDiverMod.MOD_ID, "brass_diver"), "main"
     );
@@ -56,21 +56,21 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
     private static final double SHIN_LENGTH = 6.0D;
     private static final double FOOT_HEIGHT = 6.0D;
 
-    private final ModelPart root;
-    private final ModelPart body;
-    private final ModelPart helmet;
-    private final ModelPart valve;
-    private final ModelPart leftArm;
-    private final ModelPart rightArm;
-    private final ModelPart leftElbow;
-    private final ModelPart rightElbow;
-    private final ModelPart leftLeg;
-    private final ModelPart rightLeg;
-    private final ModelPart leftKnee;
-    private final ModelPart rightKnee;
-    private final ModelPart leftFoot;
-    private final ModelPart rightFoot;
-    private final ModelPart harpoon;
+    protected final ModelPart root;
+    protected final ModelPart body;
+    protected final ModelPart helmet;
+    protected final ModelPart valve;
+    protected final ModelPart leftArm;
+    protected final ModelPart rightArm;
+    protected final ModelPart leftElbow;
+    protected final ModelPart rightElbow;
+    protected final ModelPart leftLeg;
+    protected final ModelPart rightLeg;
+    protected final ModelPart leftKnee;
+    protected final ModelPart rightKnee;
+    protected final ModelPart leftFoot;
+    protected final ModelPart rightFoot;
+    protected final ModelPart harpoon;
 
     public BrassDiverModel(ModelPart root) {
         // EntityModel in 1.19.2 uses the no-arg constructor; the baked root
@@ -111,6 +111,11 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
     }
 
     public static LayerDefinition createBodyLayer() {
+        return LayerDefinition.create(createMesh(), 256, 256);
+    }
+
+    /** Shared geometry for the ordinary model and variant-specific submodels. */
+    protected static MeshDefinition createMesh() {
         MeshDefinition mesh = new MeshDefinition();
         PartDefinition root = mesh.getRoot();
 
@@ -141,7 +146,7 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         addHelmet(body);
         addArms(body);
         addLegs(root);
-        return LayerDefinition.create(mesh, 256, 256);
+        return mesh;
     }
 
     private static void addHelmet(PartDefinition body) {
@@ -274,7 +279,7 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
     }
 
     @Override
-    public void setupAnim(BrassDiverEntity entity, float limbSwing, float limbSwingAmount,
+    public void setupAnim(T entity, float limbSwing, float limbSwingAmount,
                           float ageInTicks, float netHeadYaw, float headPitch) {
         resetPose();
 
@@ -440,7 +445,7 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
         private final float rightElbowXRot;
         private final float harpoonXRot;
 
-        private AttackPose(BrassDiverModel model) {
+        private AttackPose(BrassDiverModel<?> model) {
             this.rootY = model.root.y;
             this.bodyXRot = model.body.xRot;
             this.bodyZRot = model.body.zRot;
