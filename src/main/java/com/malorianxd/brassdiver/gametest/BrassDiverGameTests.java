@@ -1038,6 +1038,18 @@ public final class BrassDiverGameTests {
                 new GameProfile(UUID.randomUUID(), "brassdiver-gametest"), null);
         new ServerGamePacketListenerImpl(level.getServer(),
                 new Connection(PacketFlow.CLIENTBOUND), player);
+        // These tests invoke attacks synchronously, before vanilla's 60-tick
+        // spawn protection could expire. Clear only the test player's protection.
+        player.setInvulnerable(false);
+        player.invulnerableTime = 0;
+        player.getAbilities().invulnerable = false;
+        try {
+            Field spawnProtection = ServerPlayer.class.getDeclaredField("spawnInvulnerableTime");
+            spawnProtection.setAccessible(true);
+            spawnProtection.setInt(player, 0);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("Could not clear GameTest player spawn protection", exception);
+        }
         player.setPos(pos.getX() + 2.5D, pos.getY(), pos.getZ() + 0.5D);
         level.addNewPlayer(player);
         return player;
@@ -1123,7 +1135,9 @@ public final class BrassDiverGameTests {
 
     @GameTest(template = TEMPLATE, batch = "zDashBatch", timeoutTicks = 60)
     public static void corruptedDashBreaksObstaclesAndHonorsPlankConfig(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
         boolean previous = BrassDiverCommonConfig.corruptedBreaksPlanks();
+        boolean previousGriefing = level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);
         CorruptedBrassDiverEntity diver = helper.spawnWithNoFreeWill(
                 ModEntities.BROKEN_SPEAR.get(), DIVER_POS);
         IronGolem target = target(helper, new BlockPos(17, 2, 21));
@@ -1131,12 +1145,20 @@ public final class BrassDiverGameTests {
         BlockPos leaves = new BlockPos(18, 2, 17);
         BlockPos planks = new BlockPos(16, 2, 17);
         BlockPos stone = new BlockPos(16, 3, 17);
+        BlockPos fence = new BlockPos(17, 3, 17);
+        BlockPos door = new BlockPos(18, 3, 17);
+        BlockPos gate = new BlockPos(16, 4, 17);
+        BlockPos trapdoor = new BlockPos(17, 4, 17);
         try {
             BrassDiverCommonConfig.CORRUPTED_BREAKS_PLANKS.set(false);
             helper.setBlock(glass, Blocks.GLASS);
             helper.setBlock(leaves, Blocks.OAK_LEAVES);
             helper.setBlock(planks, Blocks.OAK_PLANKS);
             helper.setBlock(stone, Blocks.STONE);
+            helper.setBlock(fence, Blocks.OAK_FENCE);
+            helper.setBlock(door, Blocks.OAK_DOOR);
+            helper.setBlock(gate, Blocks.OAK_FENCE_GATE);
+            helper.setBlock(trapdoor, Blocks.OAK_TRAPDOOR);
             Method begin = BrassDiverEntity.class.getDeclaredMethod(
                     "beginAttack", BrassDiverEntity.AttackType.class);
             Method perform = BrassDiverEntity.class.getDeclaredMethod(
@@ -1153,6 +1175,10 @@ public final class BrassDiverGameTests {
             if (!check(helper, diver.getSlamPhase() == CorruptedBrassDiverEntity.SlamPhase.DASH
                             && helper.getBlockState(glass).isAir()
                             && helper.getBlockState(leaves).isAir()
+                            && helper.getBlockState(fence).isAir()
+                            && helper.getBlockState(door).isAir()
+                            && helper.getBlockState(gate).isAir()
+                            && helper.getBlockState(trapdoor).isAir()
                             && helper.getBlockState(planks).is(Blocks.OAK_PLANKS)
                             && helper.getBlockState(stone).is(Blocks.STONE)
                             && vecClose(diver.getDeltaMovement(), motion)
@@ -1170,11 +1196,23 @@ public final class BrassDiverGameTests {
                     "corruptedBreaksPlanks=true did not break only the enabled planks", diver)) {
                 return;
             }
+
+            level.getGameRules().getRule(GameRules.RULE_MOBGRIEFING).set(false, level.getServer());
+            helper.setBlock(glass, Blocks.GLASS);
+            helper.setBlock(fence, Blocks.OAK_FENCE);
+            breakBlocks.invoke(diver);
+            if (!check(helper, helper.getBlockState(glass).is(Blocks.GLASS)
+                            && helper.getBlockState(fence).is(Blocks.OAK_FENCE)
+                            && vecClose(diver.getDeltaMovement(), motion),
+                    "Corrupted dash ignored mobGriefing=false or changed motion", diver)) {
+                return;
+            }
         } catch (ReflectiveOperationException exception) {
             helper.fail("Could not exercise corrupted dash destruction: " + exception, diver);
             return;
         } finally {
             BrassDiverCommonConfig.CORRUPTED_BREAKS_PLANKS.set(previous);
+            level.getGameRules().getRule(GameRules.RULE_MOBGRIEFING).set(previousGriefing, level.getServer());
             diver.discard();
             target.discard();
         }
@@ -1225,7 +1263,7 @@ public final class BrassDiverGameTests {
             Method tick = BrassDiverEntity.class.getDeclaredMethod("tickPressureReset");
             tick.setAccessible(true);
             for (int i = 0; i < BrassDiverEntity.PRESSURE_RESET_BLOCKED_TICKS; i++) {
-                tick.invoke(diver);
+                tickPressure(tick, diver, player);
             }
             if (!check(helper, !diver.isPressureVenting() && player.getHealth() == initialHealth
                             && !player.hasEffect(MobEffects.DARKNESS),
@@ -1233,7 +1271,7 @@ public final class BrassDiverGameTests {
                 return;
             }
 
-            tick.invoke(diver);
+            tickPressure(tick, diver, player);
             MobEffectInstance darkness = player.getEffect(MobEffects.DARKNESS);
             MobEffectInstance confusion = player.getEffect(MobEffects.CONFUSION);
             float firstDamage = initialHealth - player.getHealth();
@@ -1254,13 +1292,13 @@ public final class BrassDiverGameTests {
 
             float healthBeforeInterval = player.getHealth();
             for (int i = 1; i < BrassDiverEntity.PRESSURE_VENT_DAMAGE_INTERVAL_TICKS; i++) {
-                tick.invoke(diver);
+                tickPressure(tick, diver, player);
             }
             if (!check(helper, player.getHealth() == healthBeforeInterval,
                     "Pressure vent damaged the player before two seconds elapsed", player)) {
                 return;
             }
-            tick.invoke(diver);
+            tickPressure(tick, diver, player);
             float secondDamage = healthBeforeInterval - player.getHealth();
             if (!check(helper, secondDamage > 0.0F && secondDamage <= 2.01F,
                     "Pressure vent did not repeat suffocation damage after two seconds", player)) {
@@ -1974,6 +2012,16 @@ public final class BrassDiverGameTests {
         Method method = BrassDiverEntity.class.getDeclaredMethod(name, types);
         method.setAccessible(true);
         method.invoke(diver, args);
+    }
+
+    private static void tickPressure(Method tick, BrassDiverEntity diver, ServerPlayer player)
+            throws ReflectiveOperationException {
+        tick.invoke(diver);
+        // ServerPlayer normally decrements this in its own tick. The test
+        // advances the diver directly, so advance the hurt cooldown as well.
+        if (player.invulnerableTime > 0) {
+            player.invulnerableTime--;
+        }
     }
 
     private static void setInt(BrassDiverEntity diver, String name, int value) throws ReflectiveOperationException {
