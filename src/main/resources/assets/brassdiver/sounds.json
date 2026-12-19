@@ -13,6 +13,13 @@
       { "name": "brassdiver:brass_diver/ambient", "volume": 1.0 }
     ]
   },
+  "brass_diver.post_kill_exhale": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.post_kill_exhale",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/ambient", "volume": 0.42, "pitch": 0.55 }
+    ]
+  },
   "brass_diver.heavy_step": {
     "category": "hostile",
     "subtitle": "subtitles.brassdiver.brass_diver.heavy_step",

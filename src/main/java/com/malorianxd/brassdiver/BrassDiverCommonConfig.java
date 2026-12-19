@@ -4,8 +4,10 @@ import net.minecraftforge.common.ForgeConfigSpec;
 
 /** Common, file-backed tuning for the director and both diver variants. */
 public final class BrassDiverCommonConfig {
-    public static final int DEFAULT_MIN_SPAWN_INTERVAL_TICKS = 3600;
-    public static final int DEFAULT_MAX_SPAWN_INTERVAL_TICKS = 8400;
+    public static final int DEFAULT_MIN_SPAWN_INTERVAL_TICKS = 12000;
+    public static final int DEFAULT_MAX_SPAWN_INTERVAL_TICKS = 24000;
+    public static final int DEFAULT_SERVER_SPAWN_COOLDOWN_TICKS = 18000;
+    public static final double DEFAULT_ATTACK_DAMAGE = 17.0D;
     public static final double DEFAULT_DAY_SPAWN_CHANCE = 0.15D;
     public static final double DEFAULT_NIGHT_SPAWN_CHANCE = 0.55D;
     public static final double DEFAULT_RAIN_SPAWN_CHANCE = 0.70D;
@@ -18,6 +20,8 @@ public final class BrassDiverCommonConfig {
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec.IntValue MIN_SPAWN_INTERVAL_TICKS;
     public static final ForgeConfigSpec.IntValue MAX_SPAWN_INTERVAL_TICKS;
+    public static final ForgeConfigSpec.IntValue SERVER_SPAWN_COOLDOWN_TICKS;
+    public static final ForgeConfigSpec.DoubleValue ATTACK_DAMAGE;
     public static final ForgeConfigSpec.DoubleValue DAY_SPAWN_CHANCE;
     public static final ForgeConfigSpec.DoubleValue NIGHT_SPAWN_CHANCE;
     public static final ForgeConfigSpec.DoubleValue RAIN_SPAWN_CHANCE;
@@ -29,6 +33,7 @@ public final class BrassDiverCommonConfig {
     public static final ForgeConfigSpec.DoubleValue CORRUPTED_MAX_HEALTH;
     public static final ForgeConfigSpec.DoubleValue CORRUPTED_HARPOON_DAMAGE;
     public static final ForgeConfigSpec.BooleanValue CORRUPTED_BREAKS_PLANKS;
+    public static final ForgeConfigSpec.BooleanValue ENABLE_WALL_GAS;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -39,6 +44,10 @@ public final class BrassDiverCommonConfig {
         MAX_SPAWN_INTERVAL_TICKS = builder
                 .comment("Maximum ticks between director spawn attempts")
                 .defineInRange("maxSpawnIntervalTicks", DEFAULT_MAX_SPAWN_INTERVAL_TICKS, 1, 1_000_000);
+        SERVER_SPAWN_COOLDOWN_TICKS = builder
+                .comment("Global server cooldown after a director spawn or a diver killing a player")
+                .defineInRange("serverSpawnCooldownTicks", DEFAULT_SERVER_SPAWN_COOLDOWN_TICKS,
+                        DEFAULT_SERVER_SPAWN_COOLDOWN_TICKS, 1_000_000);
         DAY_SPAWN_CHANCE = chance(builder, "daySpawnChance", DEFAULT_DAY_SPAWN_CHANCE,
                 "Clear-day spawn probability");
         NIGHT_SPAWN_CHANCE = chance(builder, "nightSpawnChance", DEFAULT_NIGHT_SPAWN_CHANCE,
@@ -54,6 +63,9 @@ public final class BrassDiverCommonConfig {
         builder.pop();
 
         builder.comment("Entity attributes; changes apply to newly created entities").push("entities");
+        ATTACK_DAMAGE = builder
+                .comment("Base melee attack damage of both diver variants")
+                .defineInRange("attackDamage", DEFAULT_ATTACK_DAMAGE, 0.0D, 1024.0D);
         MAX_HEALTH = builder
                 .comment("Maximum health of the ordinary Brass Diver")
                 .defineInRange("maxHealth", DEFAULT_MAX_HEALTH, 1.0D, 1024.0D);
@@ -70,6 +82,12 @@ public final class BrassDiverCommonConfig {
                 .comment("Allow Broken Spear's Overpressure Slam dash to destroy wooden planks")
                 .define("corruptedBreaksPlanks", false);
         builder.pop();
+
+        builder.comment("Pressure reset through cover").push("pressure");
+        ENABLE_WALL_GAS = builder
+                .comment("Enable wall-pressure smoke and 3-second Darkness; false keeps intact solid cover safe")
+                .define("enableWallGas", false);
+        builder.pop();
         SPEC = builder.build();
     }
 
@@ -84,6 +102,18 @@ public final class BrassDiverCommonConfig {
 
     public static int maxSpawnIntervalTicks() {
         return get(MAX_SPAWN_INTERVAL_TICKS);
+    }
+
+    public static int serverSpawnCooldownTicks() {
+        return get(SERVER_SPAWN_COOLDOWN_TICKS);
+    }
+
+    public static double attackDamage() {
+        return get(ATTACK_DAMAGE);
+    }
+
+    public static boolean enableWallGas() {
+        return get(ENABLE_WALL_GAS);
     }
 
     public static float corruptedVariantChance() {

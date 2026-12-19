@@ -13,6 +13,7 @@ public final class ModSounds {
 
     public static final RegistryObject<SoundEvent> AMBIENT = register("brass_diver.ambient");
     public static final RegistryObject<SoundEvent> IDLE_BREATH = register("brass_diver.idle_breath");
+    public static final RegistryObject<SoundEvent> POST_KILL_EXHALE = register("brass_diver.post_kill_exhale");
     public static final RegistryObject<SoundEvent> HEAVY_STEP = register("brass_diver.heavy_step");
     public static final RegistryObject<SoundEvent> NOISE = register("brass_diver.noise");
     public static final RegistryObject<SoundEvent> HURT = register("brass_diver.hurt");

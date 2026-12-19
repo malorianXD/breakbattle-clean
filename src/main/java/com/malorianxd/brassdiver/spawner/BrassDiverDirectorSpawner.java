@@ -19,12 +19,16 @@ import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.LogicalSide;
 import net.minecraftforge.fml.common.Mod;
@@ -58,6 +62,98 @@ public final class BrassDiverDirectorSpawner {
     private static final float HUNT_SOUND_VOLUME = 3.0F;
     private static final float HUNT_SOUND_PITCH = 0.42F;
     private static final Map<ServerLevel, Integer> COUNTDOWNS = new WeakHashMap<>();
+    private static final Map<MinecraftServer, Integer> SERVER_COOLDOWNS = new WeakHashMap<>();
+
+    @SubscribeEvent
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || event.side != LogicalSide.SERVER) {
+            return;
+        }
+        tickServerCooldown(event.getServer());
+    }
+
+    /** Advances the single server-wide gate, never once per dimension. */
+    public static void tickServerCooldown(MinecraftServer server) {
+        if (server == null) {
+            return;
+        }
+        Integer remaining = SERVER_COOLDOWNS.get(server);
+        if (remaining == null) {
+            return;
+        }
+        if (remaining <= 1) {
+            SERVER_COOLDOWNS.remove(server);
+        } else {
+            SERVER_COOLDOWNS.put(server, remaining - 1);
+        }
+    }
+
+    public static int getServerSpawnCooldownTicks(ServerLevel level) {
+        MinecraftServer server = level.getServer();
+        Integer remaining = server == null ? null : SERVER_COOLDOWNS.get(server);
+        return remaining == null ? 0 : remaining;
+    }
+
+    /** Test/command hook; normal production cooldowns expire through server ticks. */
+    public static void clearServerSpawnCooldown(ServerLevel level) {
+        MinecraftServer server = level.getServer();
+        if (server != null) {
+            SERVER_COOLDOWNS.remove(server);
+        }
+    }
+
+    public static void startServerSpawnCooldown(ServerLevel level) {
+        MinecraftServer server = level.getServer();
+        if (server != null) {
+            SERVER_COOLDOWNS.put(server, Math.max(BrassDiverCommonConfig.DEFAULT_SERVER_SPAWN_COOLDOWN_TICKS,
+                    BrassDiverCommonConfig.serverSpawnCooldownTicks()));
+        }
+    }
+
+    public static boolean isServerSpawnCooldownActive(ServerLevel level) {
+        return getServerSpawnCooldownTicks(level) > 0;
+    }
+
+    /** Handles both the vanilla kill-credit callback and Forge's death event. */
+    public static void onPlayerKill(BrassDiverEntity diver, Player player) {
+        if (diver == null || player == null || diver.level.isClientSide || !(diver.level instanceof ServerLevel)) {
+            return;
+        }
+        if (!diver.isPostKillDespawning()) {
+            diver.beginPostKillDespawn(player);
+            startServerSpawnCooldown((ServerLevel) diver.level);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onLivingDeath(LivingDeathEvent event) {
+        LivingEntity victim = event.getEntity();
+        if (!(victim instanceof Player) || victim.level.isClientSide) {
+            return;
+        }
+        BrassDiverEntity diver = getKillingDiver(event.getSource());
+        if (diver != null) {
+            onPlayerKill(diver, (Player) victim);
+        }
+    }
+
+    private static BrassDiverEntity getKillingDiver(DamageSource source) {
+        if (source == null) {
+            return null;
+        }
+        Entity attacker = source.getEntity();
+        if (attacker instanceof BrassDiverEntity) {
+            return (BrassDiverEntity) attacker;
+        }
+        Entity direct = source.getDirectEntity();
+        if (direct instanceof Projectile) {
+            Entity owner = ((Projectile) direct).getOwner();
+            if (owner instanceof BrassDiverEntity) {
+                return (BrassDiverEntity) owner;
+            }
+        }
+        return null;
+    }
 
     @SubscribeEvent
     public static void onLevelTick(TickEvent.LevelTickEvent event) {
@@ -69,6 +165,9 @@ public final class BrassDiverDirectorSpawner {
         if (!level.dimension().equals(Level.OVERWORLD)) {
             return;
         }
+        if (isServerSpawnCooldownActive(level)) {
+            return;
+        }
 
         Integer saved = COUNTDOWNS.get(level);
         int remaining = (saved == null ? nextSpawnDelay(level.random) : saved) - 1;
@@ -77,7 +176,7 @@ public final class BrassDiverDirectorSpawner {
             return;
         }
 
-        // A failed attempt also waits for a fresh 3–7 minute interval. This
+        // A failed attempt also waits for a fresh configured interval. This
         // avoids turning an unsuitable location into an every-tick spawn loop.
         COUNTDOWNS.put(level, nextSpawnDelay(level.random));
         trySpawn(level, level.random);
@@ -106,7 +205,8 @@ public final class BrassDiverDirectorSpawner {
 
     /** Visible for GameTests; production callers normally use the player-selecting overload. */
     public static boolean trySpawnForPlayer(ServerLevel level, Player player, RandomSource random) {
-        if (!player.isAlive() || player.isSpectator() || level.getDifficulty() == Difficulty.PEACEFUL) {
+        if (!player.isAlive() || player.isSpectator() || level.getDifficulty() == Difficulty.PEACEFUL
+                || isServerSpawnCooldownActive(level)) {
             return false;
         }
         // The local radius check is intentional even though the server-wide
@@ -138,9 +238,10 @@ public final class BrassDiverDirectorSpawner {
             return false;
         }
 
-        diver.setTarget(player);
-        diver.getNavigation().moveTo(player, 1.0D);
-        playHuntSound(level, player, spawnPos);
+        // A director spawn begins as an observation, not an immediate charge.
+        // The old hunt sting is intentionally not played during silent stalking.
+        diver.beginStalk(player);
+        startServerSpawnCooldown(level);
         return true;
     }
 

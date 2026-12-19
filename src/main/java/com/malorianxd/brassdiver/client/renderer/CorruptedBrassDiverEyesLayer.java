@@ -29,6 +29,9 @@ public final class CorruptedBrassDiverEyesLayer extends EyesLayer<CorruptedBrass
                        float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
         VertexConsumer consumer = buffer.getBuffer(this.renderType());
         float alpha = entity.getCorruptedGlowAlpha(ageInTicks);
+        if (entity.isStalking()) {
+            alpha = Math.max(alpha, 0.90F);
+        }
         this.getParentModel().renderToBuffer(poseStack, consumer, 15728640,
                 OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, alpha);
     }

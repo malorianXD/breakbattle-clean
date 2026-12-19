@@ -77,8 +77,8 @@ public final class BrassDiverGameTests {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
         int ambientInterval = diver.getAmbientSoundInterval();
         if (!check(helper, diver.getMaxHealth() == 300.0F, "Expected 300 max health", diver)
-                || !check(helper, diver.getAttributeValue(Attributes.ATTACK_DAMAGE) == 32.0D,
-                        "Expected 32 attack damage", diver)
+                || !check(helper, diver.getAttributeValue(Attributes.ATTACK_DAMAGE) == 17.0D,
+                        "Expected 17 attack damage", diver)
                 || !check(helper, Math.abs(diver.getAttributeValue(Attributes.MOVEMENT_SPEED) - 0.275D) < 1.0E-6D,
                         "Expected base movement speed 0.275 (exactly +10%)", diver)
                 || !check(helper, ambientInterval >= 80 && ambientInterval <= 120,
@@ -815,6 +815,7 @@ public final class BrassDiverGameTests {
     @GameTest(template = TEMPLATE, batch = "directorBatch", timeoutTicks = 100)
     public static void directorSpawnsOnlyOneHiddenDiver(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
+        BrassDiverDirectorSpawner.clearServerSpawnCooldown(level);
         Difficulty previousDifficulty = level.getDifficulty();
         level.getServer().setDifficulty(Difficulty.NORMAL, false);
         Player player = helper.makeMockPlayer();
@@ -886,6 +887,11 @@ public final class BrassDiverGameTests {
                     "Director diver must use the idle timer instead of unconditional persistence", created)
                     || !check(helper, created.getTarget() == player,
                             "Director diver did not acquire its initial hunt target", created)
+                    || !check(helper, created.isStalking() && created.getStalkTicks() == BrassDiverEntity.STALK_TICKS,
+                            "Director diver did not begin its silent stalk", created)
+                    || !check(helper, BrassDiverDirectorSpawner.getServerSpawnCooldownTicks(level)
+                            == BrassDiverCommonConfig.serverSpawnCooldownTicks(),
+                            "A successful director spawn did not start the server cooldown", created)
                     || !check(helper, created.distanceToSqr(expectedCenter) < 1.0E-6D,
                             "Director diver spawned at the wrong position", created)) {
                 return;
@@ -931,6 +937,139 @@ public final class BrassDiverGameTests {
                 level.setBlock(entry.getKey(), entry.getValue(), 3);
             }
             level.getServer().setDifficulty(previousDifficulty, false);
+            BrassDiverDirectorSpawner.clearServerSpawnCooldown(level);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void stalkEndsOnProximityEyeContactAndTimeout(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        Player player = helper.makeMockPlayer();
+        try {
+            player.setPos(diver.getX() + 20.0D, diver.getY(), diver.getZ());
+            player.setXRot(0.0F);
+            player.setYRot(-90.0F); // Look away from the diver at -X.
+            diver.beginStalk(player);
+            Method tick = BrassDiverEntity.class.getDeclaredMethod("tickStalk");
+            tick.setAccessible(true);
+            if (!check(helper, diver.isStalking() && diver.getStalkTicks() == 300
+                            && diver.getAmbientSoundInterval() == 1200,
+                    "Director stalk did not start silently at range", diver)) {
+                return;
+            }
+            tick.invoke(diver);
+            if (!check(helper, diver.isStalking() && diver.getStalkTicks() == 299,
+                    "Looking away ended the stalk early", diver)) {
+                return;
+            }
+
+            player.setYRot(90.0F); // Look directly at the diver at -X.
+            tick.invoke(diver);
+            if (!check(helper, !diver.isStalking() && diver.getTarget() == player,
+                    "Direct crosshair contact did not start hunting", diver)) {
+                return;
+            }
+
+            player.setYRot(-90.0F);
+            diver.beginStalk(player);
+            player.setPos(diver.getX() + 13.0D, diver.getY(), diver.getZ());
+            tick.invoke(diver);
+            if (!check(helper, !diver.isStalking(), "Proximity did not end the stalk", diver)) {
+                return;
+            }
+
+            player.setPos(diver.getX() + 20.0D, diver.getY(), diver.getZ());
+            diver.beginStalk(player);
+            for (int i = 0; i < BrassDiverEntity.STALK_TICKS; i++) {
+                tick.invoke(diver);
+            }
+            if (!check(helper, !diver.isStalking() && diver.getStalkTicks() == 0
+                            && diver.getTarget() == player,
+                    "The 300-tick stalk did not transition to hunting", diver)) {
+                return;
+            }
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise stalk transitions: " + exception, diver);
+            return;
+        } finally {
+            diver.discard();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void postKillRetreatBlocksReAggroAndDiscardsBothVariants(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BrassDiverEntity ordinary = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        CorruptedBrassDiverEntity corrupted = helper.spawnWithNoFreeWill(
+                ModEntities.BROKEN_SPEAR.get(), DIVER_POS);
+        Player player = helper.makeMockPlayer();
+        try {
+            Method tick = BrassDiverEntity.class.getDeclaredMethod("tickPostKillDespawn");
+            tick.setAccessible(true);
+            for (BrassDiverEntity diver : new BrassDiverEntity[]{ordinary, corrupted}) {
+                BrassDiverDirectorSpawner.clearServerSpawnCooldown(level);
+                player.setPos(diver.getX() + 2.0D, diver.getY(), diver.getZ());
+                diver.setTarget(player);
+                diver.awardKillScore(player, 0, DamageSource.mobAttack(diver));
+                if (!check(helper, diver.isPostKillDespawning()
+                                && diver.getPostKillDespawnTicks() == 900
+                                && diver.getTarget() == null && !diver.canAttack(player)
+                                && BrassDiverDirectorSpawner.getServerSpawnCooldownTicks(level) == 18000,
+                        "Player kill did not start post-kill retreat and cooldown", diver)) {
+                    return;
+                }
+                diver.setTarget(player);
+                if (!check(helper, diver.getTarget() == null,
+                        "A retreating diver re-acquired its dead player", diver)) {
+                    return;
+                }
+                for (int i = 0; i < 899; i++) {
+                    tick.invoke(diver);
+                }
+                if (!check(helper, !diver.isRemoved() && diver.getPostKillDespawnTicks() == 1,
+                        "Post-kill diver despawned before 900 ticks", diver)) {
+                    return;
+                }
+                tick.invoke(diver);
+                if (!check(helper, diver.isRemoved() && diver.getTarget() == null,
+                        "Post-kill diver did not silently discard on tick 900", diver)) {
+                    return;
+                }
+            }
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise post-kill retreat: " + exception, ordinary);
+            return;
+        } finally {
+            ordinary.discard();
+            corrupted.discard();
+            BrassDiverDirectorSpawner.clearServerSpawnCooldown(level);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, batch = "directorBatch", timeoutTicks = 60)
+    public static void directorCooldownIsServerWideAndLastsEighteenThousandTicks(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BrassDiverDirectorSpawner.clearServerSpawnCooldown(level);
+        try {
+            BrassDiverDirectorSpawner.startServerSpawnCooldown(level);
+            for (int i = 0; i < 17999; i++) {
+                BrassDiverDirectorSpawner.tickServerCooldown(level.getServer());
+            }
+            if (!check(helper, BrassDiverDirectorSpawner.getServerSpawnCooldownTicks(level) == 1
+                            && BrassDiverDirectorSpawner.isServerSpawnCooldownActive(level),
+                    "Director cooldown expired before 18000 ticks", null)) {
+                return;
+            }
+            BrassDiverDirectorSpawner.tickServerCooldown(level.getServer());
+            if (!check(helper, !BrassDiverDirectorSpawner.isServerSpawnCooldownActive(level),
+                    "Director cooldown did not expire after 18000 ticks", null)) {
+                return;
+            }
+        } finally {
+            BrassDiverDirectorSpawner.clearServerSpawnCooldown(level);
         }
         helper.succeed();
     }
@@ -1060,8 +1199,11 @@ public final class BrassDiverGameTests {
         BrassDiverEntity ordinary = BrassDiverDirectorSpawner.createDiver(helper.getLevel(), 0.0F);
         BrassDiverEntity corrupted = BrassDiverDirectorSpawner.createDiver(helper.getLevel(), 1.0F);
         try {
-            if (!check(helper, BrassDiverCommonConfig.minSpawnIntervalTicks() == 3600
-                            && BrassDiverCommonConfig.maxSpawnIntervalTicks() == 8400
+            if (!check(helper, BrassDiverCommonConfig.minSpawnIntervalTicks() == 12000
+                            && BrassDiverCommonConfig.maxSpawnIntervalTicks() == 24000
+                            && BrassDiverCommonConfig.serverSpawnCooldownTicks() == 18000
+                            && BrassDiverCommonConfig.attackDamage() == 17.0D
+                            && !BrassDiverCommonConfig.enableWallGas()
                             && Math.abs(BrassDiverCommonConfig.corruptedVariantChance() - 0.15F) < 1.0E-6F
                             && BrassDiverCommonConfig.maxHealth(false) == 300.0D
                             && BrassDiverCommonConfig.maxHealth(true) == 300.0D
@@ -1254,9 +1396,10 @@ public final class BrassDiverGameTests {
     }
 
     @GameTest(template = TEMPLATE, batch = "zPressureBatch", timeoutTicks = 60)
-    public static void pressureResetVentsThroughWallAfter100BlockedTicks(GameTestHelper helper) {
+    public static void pressureResetWallGasIsOptInAndNonDamaging(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         Difficulty previousDifficulty = level.getDifficulty();
+        boolean previousWallGas = BrassDiverCommonConfig.enableWallGas();
         level.getServer().setDifficulty(Difficulty.NORMAL, false);
         for (int x = 16; x <= 18; x++) {
             for (int y = 2; y <= 5; y++) {
@@ -1277,52 +1420,40 @@ public final class BrassDiverGameTests {
             diver.setTarget(player);
             Method tick = BrassDiverEntity.class.getDeclaredMethod("tickPressureReset");
             tick.setAccessible(true);
-            for (int i = 0; i < BrassDiverEntity.PRESSURE_RESET_BLOCKED_TICKS; i++) {
+
+            BrassDiverCommonConfig.ENABLE_WALL_GAS.set(false);
+            for (int i = 0; i <= BrassDiverEntity.PRESSURE_RESET_BLOCKED_TICKS; i++) {
                 tickPressure(tick, diver, player);
             }
             if (!check(helper, !diver.isPressureVenting() && player.getHealth() == initialHealth
                             && !player.hasEffect(MobEffects.DARKNESS),
-                    "Pressure reset fired at exactly 100 blocked ticks", diver)) {
+                    "Disabled wall gas crossed an intact solid wall", diver)) {
                 return;
             }
 
-            tickPressure(tick, diver, player);
-            MobEffectInstance darkness = player.getEffect(MobEffects.DARKNESS);
-            MobEffectInstance confusion = player.getEffect(MobEffects.CONFUSION);
-            float firstDamage = initialHealth - player.getHealth();
-            String pressureState = "vent=" + diver.isPressureVenting()
-                    + ", blocked=" + getField(diver, "pressureBlockedTicks")
-                    + ", damage=" + firstDamage
-                    + ", darkness=" + (darkness == null ? "null" : darkness.getDuration())
-                    + ", confusion=" + (confusion == null ? "null" : confusion.getDuration());
-            if (!check(helper, diver.isPressureVenting()
-                            && BrassDiverEntity.PRESSURE_VENT_DAMAGE == 2.0F
-                            && firstDamage > 0.0F && firstDamage <= 2.01F
-                            && darkness != null && darkness.getDuration() == 80
-                            && confusion != null && confusion.getDuration() == 100,
-                    "Pressure vent did not apply its wall-crossing effects on tick 101: " + pressureState,
-                    player)) {
-                return;
-            }
-
-            float healthBeforeInterval = player.getHealth();
-            for (int i = 1; i < BrassDiverEntity.PRESSURE_VENT_DAMAGE_INTERVAL_TICKS; i++) {
+            BrassDiverCommonConfig.ENABLE_WALL_GAS.set(true);
+            for (int i = 0; i <= BrassDiverEntity.PRESSURE_RESET_BLOCKED_TICKS; i++) {
                 tickPressure(tick, diver, player);
             }
-            if (!check(helper, player.getHealth() == healthBeforeInterval,
-                    "Pressure vent damaged the player before two seconds elapsed", player)) {
+            MobEffectInstance darkness = player.getEffect(MobEffects.DARKNESS);
+            if (!check(helper, diver.isPressureVenting() && player.getHealth() == initialHealth
+                            && darkness != null && darkness.getDuration() == 60
+                            && !player.hasEffect(MobEffects.CONFUSION),
+                    "Enabled wall gas was not smoke/Darkness-only for three seconds", player)) {
                 return;
             }
-            tickPressure(tick, diver, player);
-            float secondDamage = healthBeforeInterval - player.getHealth();
-            if (!check(helper, secondDamage > 0.0F && secondDamage <= 2.01F,
-                    "Pressure vent did not repeat suffocation damage after two seconds", player)) {
+            for (int i = 0; i < BrassDiverEntity.PRESSURE_VENT_DAMAGE_INTERVAL_TICKS; i++) {
+                tickPressure(tick, diver, player);
+            }
+            if (!check(helper, player.getHealth() == initialHealth && !player.hasEffect(MobEffects.CONFUSION),
+                    "Wall gas dealt suffocation damage or confusion", player)) {
                 return;
             }
         } catch (ReflectiveOperationException exception) {
             helper.fail("Could not exercise pressure reset: " + exception, diver);
             return;
         } finally {
+            BrassDiverCommonConfig.ENABLE_WALL_GAS.set(previousWallGas);
             diver.discard();
             if (!player.isRemoved()) {
                 level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
@@ -1353,6 +1484,18 @@ public final class BrassDiverGameTests {
             diver.setTarget(player);
             if (!check(helper, diver.canTunnelGrab(player),
                     "A confined two-block tunnel with eye/chest access was not recognized", diver)) {
+                return;
+            }
+            Vec3 originalPlayerPos = player.position();
+            player.setPos(originalPlayerPos.x, originalPlayerPos.y, originalPlayerPos.z + 1.0D);
+            Method chooseAttack = BrassDiverEntity.class.getDeclaredMethod("chooseAttack", double.class);
+            chooseAttack.setAccessible(true);
+            Object selected = chooseAttack.invoke(diver, diver.distanceTo(player));
+            boolean extendedRange = diver.canTunnelGrab(player);
+            player.setPos(originalPlayerPos.x, originalPlayerPos.y, originalPlayerPos.z);
+            if (!check(helper, extendedRange && selected == BrassDiverEntity.AttackType.TUNNEL_GRAB
+                            && BrassDiverEntity.TUNNEL_GRAB_MAX_RANGE == 4.5D,
+                    "Tunnel grab did not take first priority at the extended 4.5-block range", diver)) {
                 return;
             }
             Class<?> goalClass = Class.forName(BrassDiverEntity.class.getName() + "$DiverTunnelGrabGoal");

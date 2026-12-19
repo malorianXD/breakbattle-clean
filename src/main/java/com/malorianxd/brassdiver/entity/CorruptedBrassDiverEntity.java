@@ -21,6 +21,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
@@ -127,12 +128,14 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
 
     @Override
     protected SoundEvent getAmbientSound() {
-        return this.getTarget() == null ? ModSounds.CORRUPTED_AMBIENT.get() : null;
+        return !this.isStalking() && !this.isPostKillDespawning() && this.getTarget() == null
+                ? ModSounds.CORRUPTED_AMBIENT.get() : null;
     }
 
     @Override
     public int getAmbientSoundInterval() {
-        return this.getTarget() == null ? 70 + this.random.nextInt(51) : 1200;
+        return !this.isStalking() && !this.isPostKillDespawning() && this.getTarget() == null
+                ? 70 + this.random.nextInt(51) : 1200;
     }
 
     @Override
@@ -184,12 +187,20 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
     public void aiStep() {
         super.aiStep();
         if (!this.level.isClientSide) {
-            this.tickOverpressureSlam();
+            if (this.isStalking() || this.isPostKillDespawning()) {
+                this.clearSlamState();
+            } else {
+                this.tickOverpressureSlam();
+            }
         }
     }
 
     @Override
     protected AttackType chooseAttack(double distance) {
+        LivingEntity target = this.getTarget();
+        if (target instanceof Player && this.canTunnelGrab((Player) target)) {
+            return AttackType.TUNNEL_GRAB;
+        }
         // The old radial burst is not used in this band.  If the slam is still
         // cooling down, the ordinary harpoon remains available as a fallback.
         if (distance >= SLAM_MIN_RANGE && distance <= SLAM_MAX_RANGE) {
@@ -220,6 +231,9 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
 
     @Override
     protected void beginAttack(AttackType attack) {
+        if (this.isStalking() || this.isPostKillDespawning()) {
+            return;
+        }
         if (attack == AttackType.OVERPRESSURE_SLAM) {
             this.slamTarget = null;
             this.dashTicks = 0;
@@ -236,6 +250,9 @@ public class CorruptedBrassDiverEntity extends BrassDiverEntity {
 
     @Override
     protected void performAttack(AttackType attack, LivingEntity target) {
+        if (this.isStalking() || this.isPostKillDespawning()) {
+            return;
+        }
         if (attack == AttackType.OVERPRESSURE_SLAM) {
             if (!this.level.isClientSide && target.isAlive()) {
                 this.beginSlamDash(target);
