@@ -844,7 +844,9 @@ public final class BrassDiverGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = TEMPLATE, batch = "directorBatch", timeoutTicks = 60)
+    // A real player and global nearest-player lookups must not run concurrently
+    // with directorBatch's uniqueness and mock-player assertions.
+    @GameTest(template = TEMPLATE, batch = "idleDespawnBatch", timeoutTicks = 60)
     public static void idleDespawnRequiresTimeAndDistance(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos pos = helper.absolutePos(DIVER_POS);

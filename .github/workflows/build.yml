@@ -97,8 +97,10 @@ jobs:
           if [ "$status" -ne 0 ]; then
             exit "$status"
           fi
-          if ! grep -q 'All 30 required tests passed' gametest.log; then
-            echo 'The thirty Brass Diver gameplay tests did not all pass.'
+          expected_tests=$(grep -c '^[[:space:]]*@GameTest(' src/main/java/com/malorianxd/brassdiver/gametest/BrassDiverGameTests.java)
+          passed_tests=$(sed -nE 's/.*All ([0-9]+) required tests passed.*/\1/p' gametest.log | tail -n 1)
+          if [ -z "$passed_tests" ] || [ "$passed_tests" -ne "$expected_tests" ]; then
+            echo "Expected all $expected_tests Brass Diver gameplay tests to pass; reported: ${passed_tests:-none}."
             exit 1
           fi
 
