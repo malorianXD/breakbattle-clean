@@ -94,6 +94,7 @@ public final class BrassDiverGameTests {
 
     @GameTest(template = TEMPLATE, timeoutTicks = 160)
     public static void chainProjectileAttachesWithPhysicalDamage(GameTestHelper helper) {
+        verifyChainRenderMath(helper);
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
         IronGolem target = target(helper, new BlockPos(17, 2, 7));
         float before = target.getHealth();
@@ -352,10 +353,10 @@ public final class BrassDiverGameTests {
         });
     }
 
-    @GameTest(template = TEMPLATE, timeoutTicks = 60)
-    public static void chainRenderVectorReachesWorldTargets(GameTestHelper helper) {
-        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
-        IronGolem target = target(helper, new BlockPos(17, 2, 23));
+    /** Uses unspawned entities so these pure math checks cannot alter batch layout or world state. */
+    private static void verifyChainRenderMath(GameTestHelper helper) {
+        BrassDiverEntity diver = new BrassDiverEntity(ModEntities.BRASS_DIVER.get(), helper.getLevel());
+        IronGolem target = new IronGolem(EntityType.IRON_GOLEM, helper.getLevel());
         float partialTick = 0.5F;
         diver.setPos(17.5D, 2.0D, 17.5D);
         diver.xo = 17.0D;
@@ -423,7 +424,6 @@ public final class BrassDiverGameTests {
                 return;
             }
         }
-        helper.succeed();
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
