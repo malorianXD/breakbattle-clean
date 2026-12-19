@@ -1,14 +1,15 @@
 {
   "entity.brassdiver.brass_diver": "Латунный водолаз",
-  "entity.brassdiver.harpoon": "Зазубренный гарпун",
+  "entity.brassdiver.harpoon": "Крюк с цепью",
   "item.brassdiver.brass_diver_spawn_egg": "Яйцо призыва латунного водолаза",
-  "subtitles.brassdiver.brass_diver.ambient": "Шипят клапаны водолаза",
-  "subtitles.brassdiver.brass_diver.hurt": "Броня водолаза прогибается",
-  "subtitles.brassdiver.brass_diver.death": "Шлем водолаза разрушается",
-  "subtitles.brassdiver.brass_diver.step": "Тяжёлый водолазный ботинок",
-  "subtitles.brassdiver.brass_diver.attack_crush": "Захват давления смыкается",
-  "subtitles.brassdiver.brass_diver.attack_harpoon": "Гарпун вылетает",
-  "subtitles.brassdiver.brass_diver.attack_burst": "Клапан сбрасывает давление",
-  "subtitles.brassdiver.brass_diver.harpoon_hit": "Гарпун пробивает цель",
-  "subtitles.brassdiver.brass_diver.valve": "Поворачивается латунный клапан"
+  "subtitles.brassdiver.brass_diver.ambient": "Под водой глухо стонет давление",
+  "subtitles.brassdiver.brass_diver.hurt": "Шлем водолаза глухо стонет",
+  "subtitles.brassdiver.brass_diver.death": "Давление в костюме водолаза медленно падает",
+  "subtitles.brassdiver.brass_diver.step": "Тяжёлый шаг в водолазном костюме",
+  "subtitles.brassdiver.brass_diver.attack_crush": "Захват смыкается с низким ударом",
+  "subtitles.brassdiver.brass_diver.attack_harpoon": "Вылетает крюк с цепью",
+  "subtitles.brassdiver.brass_diver.attack_burst": "Глухо вырывается волна давления",
+  "subtitles.brassdiver.brass_diver.harpoon_hit": "Крюк цепи фиксируется",
+  "subtitles.brassdiver.brass_diver.chain_strain": "Натянутая цепь низко стонет",
+  "subtitles.brassdiver.brass_diver.valve": "Глухо поворачивается клапан"
 }

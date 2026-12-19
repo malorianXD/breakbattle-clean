@@ -4,17 +4,21 @@ import com.malorianxd.brassdiver.registry.ModEntities;
 import com.malorianxd.brassdiver.registry.ModSounds;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -42,19 +46,39 @@ import java.util.List;
 
 /**
  * The Brass Diver is deliberately not a reskinned golem or warden.
- * Its close attack clamps and pulls, its ranged attack fires a physical
- * harpoon, and its defensive attack vents a radial pressure wave.
+ * Its close attack clamps and pulls, its ranged attack fires a chain hook,
+ * and its defensive attack vents a radial pressure wave.
  */
 public class BrassDiverEntity extends Monster {
+    public static final double STEP_DISTANCE = 1.65D;
+    public static final float CHAIN_DAMAGE = 2.0F;
+    public static final int CHAIN_DURATION_TICKS = 60;
+    public static final double CHAIN_BREAK_DISTANCE = 20.0D;
+    private static final double CHAIN_RELEASE_DISTANCE = 2.35D;
+    private static final int NO_CHAIN_ID = -1;
+
     private static final EntityDataAccessor<Integer> DATA_ATTACK_ID =
             SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_ATTACK_TICK =
+            SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_CHAIN_TARGET_ID =
+            SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_CHAIN_PROJECTILE_ID =
             SynchedEntityData.defineId(BrassDiverEntity.class, EntityDataSerializers.INT);
 
     private int globalCooldown;
     private int crushCooldown;
     private int harpoonCooldown = 35;
     private int burstCooldown = 90;
+    private int chainTicks;
+
+    // Both sides measure actual horizontal movement. The model interpolates
+    // these values, while the server uses the same distance for footfalls.
+    private double walkDistance;
+    private double walkDistanceOld;
+    private double stepDistance;
+    private float walkAmount;
+    private float walkAmountOld;
 
     public BrassDiverEntity(EntityType<? extends Monster> type, Level level) {
         super(type, level);
@@ -78,6 +102,8 @@ public class BrassDiverEntity extends Monster {
         super.defineSynchedData();
         this.entityData.define(DATA_ATTACK_ID, AttackType.NONE.id);
         this.entityData.define(DATA_ATTACK_TICK, 0);
+        this.entityData.define(DATA_CHAIN_TARGET_ID, NO_CHAIN_ID);
+        this.entityData.define(DATA_CHAIN_PROJECTILE_ID, NO_CHAIN_ID);
     }
 
     @Override
@@ -106,13 +132,192 @@ public class BrassDiverEntity extends Monster {
 
     @Override
     public void aiStep() {
-        super.aiStep();
         if (!this.level.isClientSide) {
+            this.tickChain();
+        }
+        super.aiStep();
+
+        double dx = this.getX() - this.xo;
+        double dz = this.getZ() - this.zo;
+        double distance = Math.sqrt(dx * dx + dz * dz);
+        int footfalls = this.advanceWalkCycle(distance, this.onGround && !this.isInWater());
+
+        if (!this.level.isClientSide) {
+            for (int i = 0; i < footfalls; i++) {
+                float pitch = 0.68F + this.random.nextFloat() * 0.08F;
+                this.playSound(ModSounds.STEP.get(), 1.3F, pitch);
+            }
             this.globalCooldown = Math.max(0, this.globalCooldown - 1);
             this.crushCooldown = Math.max(0, this.crushCooldown - 1);
             this.harpoonCooldown = Math.max(0, this.harpoonCooldown - 1);
             this.burstCooldown = Math.max(0, this.burstCooldown - 1);
         }
+    }
+
+    /**
+     * Advances one full left/right cycle per two STEP_DISTANCE blocks. Vanilla
+     * clamps animationSpeed to 1, which makes a fast, long-legged mob slide;
+     * this phase is deliberately uncapped and comes from distance instead.
+     */
+    private int advanceWalkCycle(double distance, boolean canStep) {
+        this.walkDistanceOld = this.walkDistance;
+        this.walkAmountOld = this.walkAmount;
+
+        // A teleport or a position correction is not a giant walking stride.
+        if (!Double.isFinite(distance) || distance < 0.0D || distance > 1.0D) {
+            this.walkAmount *= 0.65F;
+            this.stepDistance = 0.0D;
+            return 0;
+        }
+
+        this.walkDistance += distance;
+        float targetAmount = Mth.clamp((float) distance * 5.5F, 0.0F, 1.0F);
+        this.walkAmount += (targetAmount - this.walkAmount) * 0.38F;
+        if (this.walkAmount < 0.001F) {
+            this.walkAmount = 0.0F;
+        }
+
+        if (!canStep) {
+            this.stepDistance = 0.0D;
+            return 0;
+        }
+        this.stepDistance += distance;
+        if (this.stepDistance + 1.0E-6D >= STEP_DISTANCE) {
+            this.stepDistance -= STEP_DISTANCE;
+            return 1;
+        }
+        return 0;
+    }
+
+    public float getWalkPhase(float partialTick) {
+        float partial = Mth.clamp(partialTick, 0.0F, 1.0F);
+        double distance = Mth.lerp(partial, this.walkDistanceOld, this.walkDistance);
+        return (float) (distance / STEP_DISTANCE * Math.PI);
+    }
+
+    public float getWalkAmount(float partialTick) {
+        return Mth.lerp(Mth.clamp(partialTick, 0.0F, 1.0F), this.walkAmountOld, this.walkAmount);
+    }
+
+    public boolean isChaining() {
+        return this.entityData.get(DATA_CHAIN_TARGET_ID) >= 0;
+    }
+
+    public LivingEntity getChainTarget() {
+        int targetId = this.entityData.get(DATA_CHAIN_TARGET_ID);
+        Entity entity = targetId >= 0 ? this.level.getEntity(targetId) : null;
+        return entity instanceof LivingEntity ? (LivingEntity) entity : null;
+    }
+
+    /** The hook in flight, or the hooked living target, for the client renderer. */
+    public Entity getChainEndpoint() {
+        LivingEntity target = this.getChainTarget();
+        if (target != null) {
+            return target;
+        }
+        int projectileId = this.entityData.get(DATA_CHAIN_PROJECTILE_ID);
+        return projectileId >= 0 ? this.level.getEntity(projectileId) : null;
+    }
+
+    public void trackChainProjectile(HarpoonEntity hook) {
+        if (!this.level.isClientSide && !this.isChaining()) {
+            this.entityData.set(DATA_CHAIN_PROJECTILE_ID, hook.getId());
+        }
+    }
+
+    public void clearChainProjectile(HarpoonEntity hook) {
+        if (!this.level.isClientSide
+                && this.entityData.get(DATA_CHAIN_PROJECTILE_ID) == hook.getId()) {
+            this.entityData.set(DATA_CHAIN_PROJECTILE_ID, NO_CHAIN_ID);
+        }
+    }
+
+    /** Starts the server-authoritative tether after the projectile has connected. */
+    public boolean attachChain(LivingEntity target) {
+        if (this.level.isClientSide || !this.isAlive() || !target.isAlive()
+                || target == this || target.isSpectator() || this.isChaining()
+                || this.distanceTo(target) > CHAIN_BREAK_DISTANCE || !this.hasLineOfSight(target)) {
+            return false;
+        }
+        this.entityData.set(DATA_CHAIN_PROJECTILE_ID, NO_CHAIN_ID);
+        this.entityData.set(DATA_CHAIN_TARGET_ID, target.getId());
+        this.chainTicks = 0;
+        this.level.playSound(null, target.blockPosition(), ModSounds.HARPOON_HIT.get(),
+                SoundSource.HOSTILE, 0.9F, 0.72F);
+        this.playSound(ModSounds.CHAIN_STRAIN.get(), 1.15F, 0.72F);
+        return true;
+    }
+
+    private void tickChain() {
+        int projectileId = this.entityData.get(DATA_CHAIN_PROJECTILE_ID);
+        if (projectileId >= 0 && !(this.level.getEntity(projectileId) instanceof HarpoonEntity)) {
+            this.entityData.set(DATA_CHAIN_PROJECTILE_ID, NO_CHAIN_ID);
+        }
+        if (!this.isChaining()) {
+            return;
+        }
+
+        LivingEntity target = this.getChainTarget();
+        this.chainTicks++;
+        if (target == null || !this.isAlive() || !target.isAlive()
+                || this.chainTicks > CHAIN_DURATION_TICKS
+                || this.distanceTo(target) > CHAIN_BREAK_DISTANCE
+                || !this.hasLineOfSight(target)) {
+            this.releaseChain(true);
+            return;
+        }
+
+        Vec3 anchor = new Vec3(this.getX(), this.getY() + 2.45D, this.getZ());
+        Vec3 targetCenter = target.position().add(0.0D, target.getBbHeight() * 0.5D, 0.0D);
+        Vec3 offset = anchor.subtract(targetCenter);
+        if (offset.horizontalDistance() <= CHAIN_RELEASE_DISTANCE && Math.abs(offset.y) < 2.5D) {
+            this.releaseChain(false);
+            return;
+        }
+
+        double distance = offset.length();
+        if (distance < 1.0E-4D) {
+            this.releaseChain(false);
+            return;
+        }
+        Vec3 direction = offset.scale(1.0D / distance);
+        double speed = Mth.clamp(distance * 0.045D, 0.14D, 0.36D);
+        Vec3 desired = new Vec3(
+                direction.x * speed,
+                Mth.clamp(direction.y * speed + 0.035D, -0.04D, 0.18D),
+                direction.z * speed
+        );
+        Vec3 current = target.getDeltaMovement();
+        double response = target instanceof ServerPlayer ? 0.68D : 0.48D;
+        target.setDeltaMovement(
+                Mth.lerp(response, current.x, desired.x),
+                Mth.lerp(response, current.y, desired.y),
+                Mth.lerp(response, current.z, desired.z)
+        );
+        target.hurtMarked = true;
+        target.hasImpulse = true;
+        target.fallDistance = 0.0F;
+        if (target instanceof ServerPlayer) {
+            ServerPlayer player = (ServerPlayer) target;
+            player.connection.send(new ClientboundSetEntityMotionPacket(target));
+        }
+    }
+
+    private void releaseChain(boolean playSnap) {
+        this.entityData.set(DATA_CHAIN_TARGET_ID, NO_CHAIN_ID);
+        this.entityData.set(DATA_CHAIN_PROJECTILE_ID, NO_CHAIN_ID);
+        this.chainTicks = 0;
+        if (playSnap && !this.level.isClientSide) {
+            this.playSound(ModSounds.HARPOON_HIT.get(), 0.55F, 0.5F);
+        }
+    }
+
+    @Override
+    public void die(DamageSource source) {
+        if (!this.level.isClientSide) {
+            this.releaseChain(false);
+        }
+        super.die(source);
     }
 
     @Override
@@ -127,9 +332,8 @@ public class BrassDiverEntity extends Monster {
 
     @Override
     protected void playStepSound(BlockPos pos, BlockState state) {
-        // Keep vanilla's movement-distance trigger, but use a short, audible
-        // footfall instead of a quiet, slowed-down noise tail.
-        this.playSound(ModSounds.STEP.get(), 0.9F, 0.8F);
+        // Vanilla's per-block trigger is suppressed. aiStep() emits the heavy
+        // footfall at the same STEP_DISTANCE boundary used by the walk phase.
     }
 
     @Override
@@ -190,7 +394,10 @@ public class BrassDiverEntity extends Monster {
         this.entityData.set(DATA_ATTACK_ID, attack.id);
         this.entityData.set(DATA_ATTACK_TICK, 0);
         this.level.broadcastEntityEvent(this, (byte) attack.eventId);
-        this.playSound(ModSounds.VALVE.get(), 0.9F, attack == AttackType.PRESSURE_BURST ? 0.65F : 0.85F);
+        if (attack != AttackType.HARPOON) {
+            this.playSound(ModSounds.VALVE.get(), 0.8F,
+                    attack == AttackType.PRESSURE_BURST ? 0.62F : 0.72F);
+        }
     }
 
     private void finishAttack(AttackType attack) {
@@ -267,15 +474,17 @@ public class BrassDiverEntity extends Monster {
         }
 
         if (connected) {
-            this.playSound(ModSounds.CRUSH.get(), 1.65F, 0.58F);
+            this.playSound(ModSounds.CRUSH.get(), 1.35F, 0.72F);
             this.spawnImpactParticles(this.getX() + forward.x * 1.8D,
                     this.getY() + 1.0D, this.getZ() + forward.z * 1.8D, 22);
         }
     }
 
-    /** Fires a real entity projectile rather than using a warden sonic beam. */
+    /** Fires the hook; the chain and pull are handled after a real collision. */
     private void performHarpoon(LivingEntity target) {
-        if (this.distanceTo(target) > 18.0D || !this.hasLineOfSight(target)) {
+        if (this.isChaining()
+                || this.entityData.get(DATA_CHAIN_PROJECTILE_ID) >= 0
+                || this.distanceTo(target) > 18.0D || !this.hasLineOfSight(target)) {
             return;
         }
         Vec3 forward = this.horizontalViewVector();
@@ -283,12 +492,13 @@ public class BrassDiverEntity extends Monster {
         Vec3 aim = new Vec3(target.getX(), target.getY() + target.getEyeHeight() * 0.7D, target.getZ());
         Vec3 direction = aim.subtract(origin).normalize();
 
-        HarpoonEntity harpoon = new HarpoonEntity(ModEntities.HARPOON.get(), this, this.level);
-        harpoon.setPos(origin.x, origin.y, origin.z);
-        harpoon.setBaseDamage(24.0D);
-        harpoon.shoot(direction.x, direction.y, direction.z, 1.7F, 0.25F);
-        this.level.addFreshEntity(harpoon);
-        this.playSound(ModSounds.HARPOON.get(), 1.25F, 1.0F);
+        HarpoonEntity hook = new HarpoonEntity(ModEntities.HARPOON.get(), this, this.level);
+        hook.setPos(origin.x, origin.y, origin.z);
+        hook.shoot(direction.x, direction.y, direction.z, 1.55F, 0.08F);
+        if (this.level.addFreshEntity(hook)) {
+            this.trackChainProjectile(hook);
+            this.playSound(ModSounds.HARPOON.get(), 1.15F, 0.78F);
+        }
     }
 
     /** A radial valve vent. It has no beam, no sonic boom and no darkness effect. */
@@ -320,7 +530,7 @@ public class BrassDiverEntity extends Monster {
         }
 
         this.spawnPressureRing();
-        this.playSound(ModSounds.BURST.get(), 1.8F, 0.52F);
+        this.playSound(ModSounds.BURST.get(), 1.5F, 0.65F);
         if (connected) {
             this.spawnImpactParticles(this.getX(), this.getY() + 1.0D, this.getZ(), 36);
         }
@@ -469,6 +679,15 @@ public class BrassDiverEntity extends Monster {
 
         @Override
         public void tick() {
+            if (this.diver.isChaining()) {
+                this.diver.getNavigation().stop();
+                LivingEntity chained = this.diver.getChainTarget();
+                if (chained != null) {
+                    this.diver.getLookControl().setLookAt(chained, 35.0F, 35.0F);
+                }
+                return;
+            }
+
             LivingEntity target = this.diver.getTarget();
             if (target == null) {
                 return;

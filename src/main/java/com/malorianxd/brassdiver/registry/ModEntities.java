@@ -26,8 +26,8 @@ public final class ModEntities {
             ENTITIES.register("harpoon", () -> EntityType.Builder
                     .of((EntityType.EntityFactory<HarpoonEntity>) HarpoonEntity::new, MobCategory.MISC)
                     .sized(0.35F, 0.35F)
-                    .clientTrackingRange(6)
-                    .updateInterval(10)
+                    .clientTrackingRange(10)
+                    .updateInterval(1)
                     .build(new ResourceLocation(BrassDiverMod.MOD_ID, "harpoon").toString()));
 
     private ModEntities() {

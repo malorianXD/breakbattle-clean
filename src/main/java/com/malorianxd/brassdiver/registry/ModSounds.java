@@ -19,6 +19,7 @@ public final class ModSounds {
     public static final RegistryObject<SoundEvent> HARPOON = register("brass_diver.attack_harpoon");
     public static final RegistryObject<SoundEvent> BURST = register("brass_diver.attack_burst");
     public static final RegistryObject<SoundEvent> HARPOON_HIT = register("brass_diver.harpoon_hit");
+    public static final RegistryObject<SoundEvent> CHAIN_STRAIN = register("brass_diver.chain_strain");
     public static final RegistryObject<SoundEvent> VALVE = register("brass_diver.valve");
 
     private static RegistryObject<SoundEvent> register(String name) {

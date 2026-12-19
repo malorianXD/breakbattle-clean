@@ -178,16 +178,15 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
                         .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-3.5F, 22.0F, -3.5F, 7.0F, 4.0F, 7.0F),
                 PartPose.offset(-13.0F, -17.0F, 0.0F));
 
-        // A roughly three-block spear, centred on the grip rather than hanging
-        // from it. The existing arm thrust therefore carries the tip forward.
+        // A compact chain spool replaces the old three-block spear. The
+        // projectile and the rendered links supply everything beyond the arm.
         rightArm.addOrReplaceChild("harpoon", CubeListBuilder.create()
-                        .texOffs(LEATHER_U, LEATHER_V).addBox(-1.2F, -20.0F, -1.2F, 2.4F, 34.0F, 2.4F)
-                        .texOffs(STEEL_U, STEEL_V).addBox(-2.0F, 14.0F, -0.8F, 4.0F, 8.0F, 1.6F)
-                        .texOffs(STEEL_U, STEEL_V).addBox(-1.0F, 22.0F, -0.5F, 2.0F, 3.0F, 1.0F)
-                        .texOffs(BRASS_U, BRASS_V).addBox(-3.4F, 13.0F, -0.6F, 1.6F, 5.0F, 1.2F)
-                        .texOffs(BRASS_U, BRASS_V).addBox(1.8F, 13.0F, -0.6F, 1.6F, 5.0F, 1.2F)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-1.8F, -2.0F, -1.8F, 3.6F, 3.0F, 3.6F)
-                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-1.8F, -22.0F, -1.8F, 3.6F, 3.0F, 3.6F),
+                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-4.5F, -5.0F, -4.5F, 9.0F, 11.0F, 9.0F)
+                        .texOffs(STEEL_U, STEEL_V).addBox(-5.0F, -3.0F, -5.0F, 10.0F, 2.0F, 10.0F)
+                        .texOffs(STEEL_U, STEEL_V).addBox(-5.0F, 3.0F, -5.0F, 10.0F, 2.0F, 10.0F)
+                        .texOffs(BRASS_U, BRASS_V).addBox(-3.0F, -6.0F, -3.0F, 6.0F, 2.0F, 6.0F)
+                        .texOffs(LEATHER_U, LEATHER_V).addBox(-2.0F, -2.0F, -6.0F, 4.0F, 7.0F, 2.0F)
+                        .texOffs(DARK_BRASS_U, DARK_BRASS_V).addBox(-2.5F, 6.0F, -2.5F, 5.0F, 4.0F, 5.0F),
                 PartPose.offset(0.0F, 18.0F, -5.0F));
     }
 
@@ -216,13 +215,15 @@ public class BrassDiverModel extends EntityModel<BrassDiverEntity> {
                           float ageInTicks, float netHeadYaw, float headPitch) {
         resetPose();
 
-        float walk = Mth.clamp(limbSwingAmount, 0.0F, 1.0F);
-        float stride = Mth.cos(limbSwing * 0.72F);
+        float partialTick = Mth.clamp(ageInTicks - entity.tickCount, 0.0F, 1.0F);
+        float walk = entity.getWalkAmount(partialTick);
+        float phase = entity.getWalkPhase(partialTick);
+        float stride = Mth.cos(phase);
         float idle = Mth.sin(ageInTicks * 0.075F);
         float attackProgress = entity.getAttackProgress(ageInTicks);
         BrassDiverEntity.AttackType attack = entity.getAttackType();
 
-        this.root.y = idle * 0.18F + Math.abs(Mth.sin(limbSwing * 0.72F)) * 0.32F * walk;
+        this.root.y = idle * 0.14F + Math.abs(Mth.sin(phase)) * 0.26F * walk;
         this.body.xRot = idle * 0.018F;
         this.body.zRot = stride * 0.025F * walk;
         this.helmet.yRot = netHeadYaw * DEG_TO_RAD * 0.72F;

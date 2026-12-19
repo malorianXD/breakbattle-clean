@@ -23,6 +23,7 @@ import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -31,7 +32,7 @@ import java.lang.reflect.Method;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Server-side checks which exercise the real entity and projectile code in a level. */
+/** Server-side checks for the real entity, chain projectile and walk cycle. */
 @GameTestHolder(BrassDiverMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class BrassDiverGameTests {
@@ -75,31 +76,151 @@ public final class BrassDiverGameTests {
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 160)
-    public static void harpoonProjectile(GameTestHelper helper) {
+    public static void chainProjectileAttachesWithoutExecuting(GameTestHelper helper) {
         BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
         IronGolem target = target(helper, new BlockPos(17, 2, 7));
         float before = target.getHealth();
-        AtomicBoolean sawHarpoon = new AtomicBoolean();
+        AtomicBoolean sawHook = new AtomicBoolean();
+        AtomicBoolean sawChain = new AtomicBoolean();
         helper.onEachTick(() -> {
             if (!helper.getLevel().getEntitiesOfClass(HarpoonEntity.class,
                     diver.getBoundingBox().inflate(40.0D)).isEmpty()) {
-                sawHarpoon.set(true);
+                sawHook.set(true);
+            }
+            if (diver.getChainTarget() == target) {
+                sawChain.set(true);
             }
         });
         try {
             invoke(diver, "performHarpoon", new Class<?>[]{LivingEntity.class}, target);
         } catch (ReflectiveOperationException exception) {
-            helper.fail("Could not invoke harpoon: " + exception, diver);
+            helper.fail("Could not invoke chain hook: " + exception, diver);
             return;
         }
         helper.succeedWhen(() -> {
-            if (!sawHarpoon.get()) {
-                helper.fail("No physical harpoon entity was spawned", diver);
+            if (!sawHook.get()) {
+                helper.fail("No physical chain hook was spawned", diver);
             }
-            if (target.getHealth() >= before) {
-                helper.fail("Harpoon did not damage its target", target);
+            if (!sawChain.get()) {
+                helper.fail("The hook did not attach a chain", diver);
+            }
+            float damage = before - target.getHealth();
+            if (!target.isAlive() || damage <= 0.0F || damage > BrassDiverEntity.CHAIN_DAMAGE + 0.01F) {
+                helper.fail("Chain damage was lethal or greater than " + BrassDiverEntity.CHAIN_DAMAGE, target);
+            }
+            if (target.hasEffect(MobEffects.MOVEMENT_SLOWDOWN) || target.hasEffect(MobEffects.WEAKNESS)) {
+                helper.fail("The chain retained the old arrow debuffs", target);
             }
         });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 160)
+    public static void chainCannotExecuteWeakenedTarget(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 7));
+        target.setHealth(1.0F);
+        try {
+            invoke(diver, "performHarpoon", new Class<?>[]{LivingEntity.class}, target);
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not invoke chain hook: " + exception, diver);
+            return;
+        }
+        helper.succeedWhen(() -> {
+            if (diver.getChainTarget() != target) {
+                helper.fail("The weakened target was not hooked", diver);
+            }
+            if (!target.isAlive() || target.getHealth() < 1.0F) {
+                helper.fail("The chain executed a weakened target", target);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 120)
+    public static void chainPullsTargetAndReleases(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 9));
+        double initialDistance = diver.distanceTo(target);
+        if (!check(helper, diver.attachChain(target), "Could not attach the test chain", diver)) {
+            return;
+        }
+        AtomicBoolean pulled = new AtomicBoolean();
+        AtomicBoolean releasedNearDiver = new AtomicBoolean();
+        helper.onEachTick(() -> {
+            double distance = diver.distanceTo(target);
+            if (diver.isChaining() && distance < initialDistance - 1.0D) {
+                pulled.set(true);
+            }
+            if (pulled.get() && !diver.isChaining() && distance <= 3.4D) {
+                releasedNearDiver.set(true);
+            }
+        });
+        helper.runAtTickTime(75, () -> {
+            if (!check(helper, pulled.get(), "The chain never pulled its target closer", target)
+                    || !check(helper, releasedNearDiver.get(), "The chain did not release near the diver", target)
+                    || !check(helper, target.isAlive(), "The pull killed its target", target)) {
+                return;
+            }
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void chainTimesOut(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        IronGolem target = target(helper, new BlockPos(17, 2, 5));
+        if (!check(helper, diver.attachChain(target), "Could not attach the timeout chain", diver)) {
+            return;
+        }
+        Vec3 lockedPosition = target.position();
+        helper.onEachTick(() -> {
+            if (diver.isChaining()) {
+                target.setPos(lockedPosition.x, lockedPosition.y, lockedPosition.z);
+            }
+        });
+        helper.runAtTickTime(BrassDiverEntity.CHAIN_DURATION_TICKS + 5, () -> {
+            if (!check(helper, !diver.isChaining(), "The chain did not time out", diver)
+                    || !check(helper, target.isAlive(), "The timeout killed its target", target)) {
+                return;
+            }
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
+    public static void walkCycleUsesDistance(GameTestHelper helper) {
+        BrassDiverEntity diver = helper.spawnWithNoFreeWill(ModEntities.BRASS_DIVER.get(), DIVER_POS);
+        try {
+            Method advance = BrassDiverEntity.class.getDeclaredMethod(
+                    "advanceWalkCycle", double.class, boolean.class
+            );
+            advance.setAccessible(true);
+            int first = (Integer) advance.invoke(diver, BrassDiverEntity.STEP_DISTANCE / 2.0D, true);
+            float halfPhase = diver.getWalkPhase(1.0F);
+            int second = (Integer) advance.invoke(diver, BrassDiverEntity.STEP_DISTANCE / 2.0D, true);
+            float oneStepPhase = diver.getWalkPhase(1.0F);
+            int third = (Integer) advance.invoke(diver, BrassDiverEntity.STEP_DISTANCE, true);
+            float twoStepPhase = diver.getWalkPhase(1.0F);
+            float stoppedPhase = twoStepPhase;
+            int stoppedSteps = 0;
+            for (int i = 0; i < 20; i++) {
+                stoppedSteps += (Integer) advance.invoke(diver, 0.0D, true);
+            }
+
+            if (!check(helper, first == 0 && second == 1 && third == 1,
+                    "Footfalls do not occur at STEP_DISTANCE boundaries", diver)
+                    || !check(helper, Math.abs(halfPhase - Math.PI / 2.0D) < 1.0E-5D
+                            && Math.abs(oneStepPhase - Math.PI) < 1.0E-5D
+                            && Math.abs(twoStepPhase - Math.PI * 2.0D) < 1.0E-5D,
+                            "Walk phase does not match travelled distance", diver)
+                    || !check(helper, stoppedSteps == 0 && diver.getWalkPhase(1.0F) == stoppedPhase,
+                            "Walk phase or footsteps advanced without movement", diver)) {
+                return;
+            }
+        } catch (ReflectiveOperationException exception) {
+            helper.fail("Could not exercise walk cycle: " + exception, diver);
+            return;
+        }
+        helper.succeed();
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 60)
