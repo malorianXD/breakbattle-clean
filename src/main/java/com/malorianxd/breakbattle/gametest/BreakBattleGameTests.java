@@ -9,7 +9,7 @@ import net.minecraftforge.gametest.GameTestHolder;
 public final class BreakBattleGameTests {
     @GameTest(template = "empty", timeoutTicks = 20)
     public static void boomboxItemIsRegistered(GameTestHelper helper) {
-        helper.assertTrue(ModItems.BOOMBOX.isPresent(), "Boombox registry entry should exist");
+        if (!ModItems.BOOMBOX.isPresent()) helper.fail("Boombox registry entry should exist");
         helper.succeed();
     }
     private BreakBattleGameTests() {}
