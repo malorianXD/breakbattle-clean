@@ -32,21 +32,15 @@ jobs:
         run: |
           jar_file=$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' -print -quit)
           test -n "$jar_file"
-          jar tf "$jar_file" | grep -E 'META-INF/mods.toml|assets/brassdiver/(textures/entity/brass_diver.png|textures/entity/brass_diver_eyes.png|sounds.json)|com/malorianxd/brassdiver/(BrassDiverMod.class|spawner/BrassDiverDirectorSpawner.class|client/renderer/BrassDiverEyesLayer.class)'
-          jar tf "$jar_file" | grep -E 'assets/brassdiver/(textures/entity/broken_spear.png|textures/entity/broken_spear_eyes.png|models/item/broken_spear_spawn_egg.json|models/item/broken_spool.json)|data/brassdiver/loot_tables/entities/broken_spear.json|com/malorianxd/brassdiver/(entity/CorruptedBrassDiverEntity.class|client/renderer/CorruptedBrassDiverRenderer.class)'
-          jar tf "$jar_file" | grep -E 'assets/brassdiver/(models/item/harpoon_gun.json|textures/item/harpoon_gun_atlas.png|textures/item/broken_spool.png)|data/brassdiver/recipes/harpoon_gun.json|com/malorianxd/brassdiver/(item/HarpoonGunItem.class|entity/PlayerHarpoonEntity.class|client/renderer/PlayerHarpoonRenderer.class)'
-          jar tf "$jar_file" | grep -E 'brassdiver.(mixins.json|refmap.json)|com/malorianxd/brassdiver/client/mixin/HumanoidModelMixin.class'
-          unzip -p "$jar_file" META-INF/MANIFEST.MF | grep -F 'MixinConfigs: brassdiver.mixins.json'
+          jar tf "$jar_file" | grep -E 'META-INF/mods.toml|assets/breakbattle/(models/item/boombox.json|sounds.json)|com/malorianxd/breakbattle/(BreakBattleMod.class|battle/BattleSession.class|item/BoomboxItem.class)'
+          jar tf "$jar_file" | grep -E 'breakbattle.(mixins.json|refmap.json)|com/malorianxd/breakbattle/client/mixin/HumanoidModelMixin.class'
+          unzip -p "$jar_file" META-INF/MANIFEST.MF | grep -F 'MixinConfigs: breakbattle.mixins.json'
           if grep -RInE 'HumanoidModel\.ArmPose\.create|ArmPose\.create' src/main/java; then
             echo 'Extensible ArmPose creation must remain removed.'
             exit 1
           fi
-          if jar tf "$jar_file" | grep -q 'broken_spear_halo'; then
-            echo 'The removed Broken Spear light-cone texture must not be packaged.'
-            exit 1
-          fi
-          if jar tf "$jar_file" | grep -q 'data/brassdiver/forge/biome_modifier/'; then
-            echo 'Vanilla biome spawning must remain disabled.'
+          if jar tf "$jar_file" | grep -qE 'assets/brassdiver/|com/malorianxd/brassdiver/|data/brassdiver/'; then
+            echo 'Legacy Brass Diver content must not be packaged.'
             exit 1
           fi
           sha256sum "$jar_file"
@@ -54,7 +48,7 @@ jobs:
       - name: Upload mod jar
         uses: actions/upload-artifact@v7
         with:
-          name: brassdiver-jar
+          name: breakbattle-jar
           path: |
             build/libs/*.jar
             !build/libs/*-sources.jar
@@ -66,7 +60,7 @@ jobs:
           mkdir -p run
           printf 'eula=true\n' > run/eula.txt
           printf '%s\n' \
-            'motd=Brass Diver CI' \
+            'motd=BreakBattle CI' \
             'online-mode=false' \
             'max-players=1' \
             'view-distance=4' \
@@ -103,10 +97,10 @@ jobs:
           if [ "$status" -ne 0 ]; then
             exit "$status"
           fi
-          expected_tests=$(grep -c '^[[:space:]]*@GameTest(' src/main/java/com/malorianxd/brassdiver/gametest/BrassDiverGameTests.java)
+          expected_tests=$(grep -c '^[[:space:]]*@GameTest(' src/main/java/com/malorianxd/breakbattle/gametest/BreakBattleGameTests.java)
           passed_tests=$(sed -nE 's/.*All ([0-9]+) required tests passed.*/\1/p' gametest.log | tail -n 1)
           if [ -z "$passed_tests" ] || [ "$passed_tests" -ne "$expected_tests" ]; then
-            echo "Expected all $expected_tests Brass Diver gameplay tests to pass; reported: ${passed_tests:-none}."
+            echo "Expected all $expected_tests BreakBattle gameplay tests to pass; reported: ${passed_tests:-none}."
             exit 1
           fi
 
@@ -180,7 +174,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: brassdiver-build-log
+          name: breakbattle-build-log
           path: |
             build-output.log
             server-smoke.log

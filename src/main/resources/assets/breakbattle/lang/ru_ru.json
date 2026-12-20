@@ -1,0 +1,17 @@
+{
+  "item.breakbattle.boombox": "Бумбокс BreakBattle",
+  "key.categories.breakbattle": "BreakBattle",
+  "key.breakbattle.lane_left": "Ритм: влево",
+  "key.breakbattle.lane_down": "Ритм: вниз",
+  "key.breakbattle.lane_up": "Ритм: вверх",
+  "key.breakbattle.lane_right": "Ритм: вправо",
+  "hud.breakbattle.score": "Очки: %s   Время: %sс",
+  "hud.breakbattle.controls": "Нажимайте стрелки в такт!",
+  "message.breakbattle.win": "Вы выиграли брейк-батл!",
+  "message.breakbattle.loss": "Брейк-батл завершён.",
+  "message.breakbattle.pose": "Поза танца: %s",
+  "message.breakbattle.perfect": "ИДЕАЛЬНО!",
+  "message.breakbattle.good": "ХОРОШО!",
+  "message.breakbattle.miss": "ПРОМАХ",
+  "subtitles.breakbattle.battle_track": "Начался брейкбит"
+}

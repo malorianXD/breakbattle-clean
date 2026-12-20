@@ -1,0 +1,17 @@
+{
+  "item.breakbattle.boombox": "BreakBattle Boombox",
+  "key.categories.breakbattle": "BreakBattle",
+  "key.breakbattle.lane_left": "Rhythm lane: Left",
+  "key.breakbattle.lane_down": "Rhythm lane: Down",
+  "key.breakbattle.lane_up": "Rhythm lane: Up",
+  "key.breakbattle.lane_right": "Rhythm lane: Right",
+  "hud.breakbattle.score": "Score: %s   Time: %ss",
+  "hud.breakbattle.controls": "Use the arrow keys on the beat!",
+  "message.breakbattle.win": "You won the break battle!",
+  "message.breakbattle.loss": "The break battle is over.",
+  "message.breakbattle.pose": "Dance pose set to %s",
+  "message.breakbattle.perfect": "PERFECT!",
+  "message.breakbattle.good": "GOOD!",
+  "message.breakbattle.miss": "MISS",
+  "subtitles.breakbattle.battle_track": "A breakbeat starts"
+}
