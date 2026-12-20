@@ -1,0 +1,190 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build mod
+        run: |
+          set -o pipefail
+          ./gradlew build --no-daemon --stacktrace 2>&1 | tee build-output.log
+
+      - name: Verify built jar
+        run: |
+          jar_file=$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' -print -quit)
+          test -n "$jar_file"
+          jar tf "$jar_file" | grep -E 'META-INF/mods.toml|assets/brassdiver/(textures/entity/brass_diver.png|textures/entity/brass_diver_eyes.png|sounds.json)|com/malorianxd/brassdiver/(BrassDiverMod.class|spawner/BrassDiverDirectorSpawner.class|client/renderer/BrassDiverEyesLayer.class)'
+          jar tf "$jar_file" | grep -E 'assets/brassdiver/(textures/entity/broken_spear.png|textures/entity/broken_spear_eyes.png|models/item/broken_spear_spawn_egg.json|models/item/broken_spool.json)|data/brassdiver/loot_tables/entities/broken_spear.json|com/malorianxd/brassdiver/(entity/CorruptedBrassDiverEntity.class|client/renderer/CorruptedBrassDiverRenderer.class)'
+          jar tf "$jar_file" | grep -E 'assets/brassdiver/(models/item/harpoon_gun.json|textures/item/harpoon_gun_atlas.png|textures/item/broken_spool.png)|data/brassdiver/recipes/harpoon_gun.json|com/malorianxd/brassdiver/(item/HarpoonGunItem.class|entity/PlayerHarpoonEntity.class|client/renderer/PlayerHarpoonRenderer.class)'
+          jar tf "$jar_file" | grep -E 'brassdiver.(mixins.json|refmap.json)|com/malorianxd/brassdiver/client/mixin/HumanoidModelMixin.class'
+          unzip -p "$jar_file" META-INF/MANIFEST.MF | grep -F 'MixinConfigs: brassdiver.mixins.json'
+          if grep -RInE 'HumanoidModel\.ArmPose\.create|ArmPose\.create' src/main/java; then
+            echo 'Extensible ArmPose creation must remain removed.'
+            exit 1
+          fi
+          if jar tf "$jar_file" | grep -q 'broken_spear_halo'; then
+            echo 'The removed Broken Spear light-cone texture must not be packaged.'
+            exit 1
+          fi
+          if jar tf "$jar_file" | grep -q 'data/brassdiver/forge/biome_modifier/'; then
+            echo 'Vanilla biome spawning must remain disabled.'
+            exit 1
+          fi
+          sha256sum "$jar_file"
+
+      - name: Upload mod jar
+        uses: actions/upload-artifact@v7
+        with:
+          name: brassdiver-jar
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Smoke test dedicated server
+        run: |
+          mkdir -p run
+          printf 'eula=true\n' > run/eula.txt
+          printf '%s\n' \
+            'motd=Brass Diver CI' \
+            'online-mode=false' \
+            'max-players=1' \
+            'view-distance=4' \
+            'simulation-distance=4' \
+            'sync-chunk-writes=false' \
+            'generate-structures=false' \
+            > run/server.properties
+          set +e
+          timeout 180 ./gradlew runServer --no-daemon > server-smoke.log 2>&1
+          status=$?
+          set -e
+          tail -120 server-smoke.log
+          if ! grep -q 'Done (' server-smoke.log; then
+            echo 'The dedicated server did not reach the ready state.'
+            exit 1
+          fi
+          if grep -E '\[(main|Server thread)/(ERROR|FATAL)\]|Exception in thread "Server thread"' server-smoke.log | grep -vF 'Failed to load properties from file: server.properties'; then
+            echo 'The dedicated server logged a fatal error.'
+            exit 1
+          fi
+          if [ "$status" -ne 0 ] && [ "$status" -ne 124 ]; then
+            exit "$status"
+          fi
+
+      - name: Run gameplay GameTests
+        run: |
+          mkdir -p run
+          printf 'eula=true\n' > run/eula.txt
+          set +e
+          timeout 300 ./gradlew runGameTestServer --no-daemon > gametest.log 2>&1
+          status=$?
+          set -e
+          tail -160 gametest.log
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+          expected_tests=$(grep -c '^[[:space:]]*@GameTest(' src/main/java/com/malorianxd/brassdiver/gametest/BrassDiverGameTests.java)
+          passed_tests=$(sed -nE 's/.*All ([0-9]+) required tests passed.*/\1/p' gametest.log | tail -n 1)
+          if [ -z "$passed_tests" ] || [ "$passed_tests" -ne "$expected_tests" ]; then
+            echo "Expected all $expected_tests Brass Diver gameplay tests to pass; reported: ${passed_tests:-none}."
+            exit 1
+          fi
+
+      - name: Smoke test client
+        run: |
+          if ! command -v xvfb-run > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb
+          fi
+          touch run/options.txt
+          set +e
+          ALSOFT_DRIVERS=null timeout 180 xvfb-run -a ./gradlew runClient --no-daemon > client-smoke.log 2>&1
+          status=$?
+          set -e
+          tail -120 client-smoke.log
+          if ! grep -q 'Backend library: LWJGL' client-smoke.log || ! grep -q 'Sound engine started' client-smoke.log; then
+            echo 'The client did not initialize OpenGL and the sound engine.'
+            exit 1
+          fi
+          if grep -E '\[(main|Render thread)/(ERROR|FATAL)\]|Exception in thread "Render thread"' client-smoke.log | grep -vF 'Error while loading the narrator'; then
+            echo 'The client logged a fatal error.'
+            exit 1
+          fi
+          if [ "$status" -ne 0 ] && [ "$status" -ne 124 ]; then
+            exit "$status"
+          fi
+
+      - name: Attach Gradle diagnostics
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          sha = os.environ['GITHUB_SHA']
+          log_titles = {
+              'client-smoke.log': 'Client smoke test failed',
+              'gametest.log': 'Gameplay GameTests failed',
+              'server-smoke.log': 'Dedicated server smoke test failed',
+              'build-output.log': 'Gradle build failed',
+          }
+          log_path = next(path for path in log_titles if os.path.exists(path))
+          with open(log_path, encoding='utf-8', errors='replace') as handle:
+              log = handle.read()
+          runs = json.loads(subprocess.check_output(
+              ['gh', 'api', f'repos/{repo}/commits/{sha}/check-runs'],
+              text=True,
+          ))
+          job = next(run for run in runs['check_runs'] if run['name'] == 'build')
+          payload = {
+              'output': {
+                  'title': log_titles[log_path],
+                  'summary': f'The final 60,000 characters of {log_path} are below.',
+                  'text': '```text\n' + log[-60000:] + '\n```',
+              }
+          }
+          with open('check-run-output.json', 'w', encoding='utf-8') as handle:
+              json.dump(payload, handle)
+          subprocess.run([
+              'gh', 'api', '--method', 'PATCH',
+              f"repos/{repo}/check-runs/{job['id']}",
+              '--input', 'check-run-output.json',
+          ], check=True)
+          PY
+
+      - name: Upload failure log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: brassdiver-build-log
+          path: |
+            build-output.log
+            server-smoke.log
+            gametest.log
+            client-smoke.log
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,139 @@
+{
+  "brass_diver.ambient": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.ambient",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/ambient", "volume": 0.72 }
+    ]
+  },
+  "brass_diver.idle_breath": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.idle_breath",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/ambient", "volume": 1.0 }
+    ]
+  },
+  "brass_diver.post_kill_exhale": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.post_kill_exhale",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/ambient", "volume": 0.42, "pitch": 0.55 }
+    ]
+  },
+  "brass_diver.heavy_step": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.heavy_step",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/step", "volume": 1.0 },
+      { "name": "brassdiver:brass_diver/step_1", "volume": 1.0 },
+      { "name": "brassdiver:brass_diver/valve", "volume": 0.55 }
+    ]
+  },
+  "brass_diver.noise": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.noise",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/ambient", "volume": 0.45 }
+    ]
+  },
+  "brass_diver.hurt": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.hurt",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/hurt", "volume": 0.85 }
+    ]
+  },
+  "brass_diver.death": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.death",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/death", "volume": 0.9 }
+    ]
+  },
+  "brass_diver.step": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.step",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/step", "volume": 1.0 },
+      { "name": "brassdiver:brass_diver/step_1", "volume": 1.0 },
+      { "name": "brassdiver:brass_diver/step_2", "volume": 1.0 }
+    ]
+  },
+  "brass_diver.attack_crush": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.attack_crush",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/attack_crush", "volume": 0.9 }
+    ]
+  },
+  "brass_diver.attack_harpoon": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.attack_harpoon",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/attack_harpoon", "volume": 0.9 }
+    ]
+  },
+  "brass_diver.attack_burst": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.attack_burst",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/attack_burst", "volume": 0.9 }
+    ]
+  },
+  "brass_diver.harpoon_hit": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.harpoon_hit",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/harpoon_hit", "volume": 0.85 }
+    ]
+  },
+  "brass_diver.chain_strain": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.chain_strain",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/chain_strain", "volume": 0.85 }
+    ]
+  },
+  "brass_diver.valve": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.brass_diver.valve",
+    "sounds": [
+      { "name": "brassdiver:brass_diver/valve", "volume": 0.75 }
+    ]
+  },
+  "corrupted_ambient": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.corrupted_ambient",
+    "sounds": [
+      { "name": "brassdiver:corrupted_ambient", "volume": 0.9, "attenuation_distance": 32 }
+    ]
+  },
+  "corrupted_step": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.corrupted_step",
+    "sounds": [
+      { "name": "brassdiver:corrupted_step", "volume": 1.0, "attenuation_distance": 24 }
+    ]
+  },
+  "corrupted_hurt": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.corrupted_hurt",
+    "sounds": [
+      { "name": "brassdiver:corrupted_hurt", "volume": 1.0, "attenuation_distance": 32 }
+    ]
+  },
+  "corrupted_death": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.corrupted_death",
+    "sounds": [
+      { "name": "brassdiver:corrupted_death", "volume": 1.0, "attenuation_distance": 40, "stream": true }
+    ]
+  },
+  "corrupted_slam": {
+    "category": "hostile",
+    "subtitle": "subtitles.brassdiver.corrupted_slam",
+    "sounds": [
+      { "name": "brassdiver:corrupted_slam", "volume": 1.0, "attenuation_distance": 48 }
+    ]
+  }
+}
